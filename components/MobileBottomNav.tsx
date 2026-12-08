@@ -161,7 +161,7 @@ export default function MobileBottomNav() {
                 isAppsTab ? "stroke-[2.4]" : "stroke-[1.9]"
               }`}
             />
-            <span>Đơn nộp</span>
+            <span className="text-[10px] whitespace-nowrap">Đơn của tôi</span>
           </button>
 
           {/* 5. Đăng tin */}

@@ -85,6 +85,7 @@ export interface DbJobRow {
   zalo_phone: string;
   is_verified: boolean;
   is_vip: boolean;
+  is_flagged?: boolean | null;
   status: "pending" | "approved" | "closed";
   deadline?: string | null;
   views_count?: number | null;

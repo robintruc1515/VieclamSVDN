@@ -184,15 +184,20 @@ export default function HomeJobBoard({
   const jobsSectionRef = useRef<HTMLElement | null>(null);
   const employerTrackRef = useRef<HTMLDivElement | null>(null);
 
+  const uniqueJobs = useMemo(
+    () => Array.from(new Map(initialJobs.map((j) => [j.id, j])).values()),
+    [initialJobs]
+  );
+
   useEffect(() => {
     const counts: Partial<Record<University, number>> = {};
     for (const uni of UNIVERSITIES) {
-      counts[uni] = initialJobs.filter(
+      counts[uni] = uniqueJobs.filter(
         (j) => j.near_university === uni
       ).length;
     }
     setUniversityCounts(counts);
-  }, [initialJobs, setUniversityCounts]);
+  }, [uniqueJobs, setUniversityCounts]);
 
   useEffect(() => {
     if (!openDropdown) return;
@@ -444,20 +449,20 @@ export default function HomeJobBoard({
   };
 
   const categoryCounts = useMemo(() => {
-    const map: Record<string, number> = { ALL: initialJobs.length };
+    const map: Record<string, number> = { ALL: uniqueJobs.length };
     for (const cat of JOB_CATEGORIES) {
-      map[cat] = initialJobs.filter((j) => j.categories.includes(cat)).length;
+      map[cat] = uniqueJobs.filter((j) => j.categories.includes(cat)).length;
     }
     return map;
-  }, [initialJobs]);
+  }, [uniqueJobs]);
 
   const districtCounts = useMemo(() => {
     const map: Record<string, number> = {};
     for (const d of DISTRICTS) {
-      map[d] = initialJobs.filter((j) => j.district === d).length;
+      map[d] = uniqueJobs.filter((j) => j.district === d).length;
     }
     return map;
-  }, [initialJobs]);
+  }, [uniqueJobs]);
 
   const scrollEmployers = (dir: "left" | "right") => {
     if (!employerTrackRef.current) return;
@@ -470,7 +475,7 @@ export default function HomeJobBoard({
   const filteredJobs = useMemo(() => {
     const normQuery = normalizeVietnamese(keyword);
 
-    const matched = initialJobs.filter((job) => {
+    const matched = uniqueJobs.filter((job) => {
       if (onlyVip && !job.is_vip) {
         return false;
       }
@@ -540,7 +545,7 @@ export default function HomeJobBoard({
       return bTime - aTime;
     });
   }, [
-    initialJobs,
+    uniqueJobs,
     onlyVip,
     onlyVerified,
     onlyPublicSalary,
@@ -554,8 +559,8 @@ export default function HomeJobBoard({
   ]);
 
   const savedJobsList = useMemo(
-    () => initialJobs.filter((job) => savedJobIds.includes(job.id)),
-    [initialJobs, savedJobIds]
+    () => uniqueJobs.filter((job) => savedJobIds.includes(job.id)),
+    [uniqueJobs, savedJobIds]
   );
 
   const displayedDesktopJobs =

@@ -3,7 +3,6 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
   ArrowLeft,
-  BadgeCheck,
   Briefcase,
   CalendarClock,
   CheckCircle2,
@@ -23,6 +22,8 @@ import JobDetailActions from "@/components/JobDetailActions";
 import JobCard from "@/components/JobCard";
 import BrandLogo from "@/components/BrandLogo";
 import JobViewCounter from "@/components/JobViewCounter";
+import VerifiedBadgeModal from "@/components/VerifiedBadgeModal";
+import ReportJobButton from "@/components/ReportJobButton";
 import { DEFAULT_OG_IMAGE, SITE_NAME, getSiteUrl } from "@/lib/site";
 import {
   formatDeadlineDate,
@@ -197,10 +198,11 @@ export default async function JobDetailPage({ params }: JobDetailPageProps) {
                   {job.company_name}
                 </span>
                 {job.is_verified && (
-                  <span className="inline-flex items-center gap-1 text-[#16A34A] bg-green-50 border border-green-200/80 text-xs font-semibold px-2 py-0.5 rounded-full">
-                    <BadgeCheck className="w-3.5 h-3.5" />
-                    Đã xác thực
-                  </span>
+                  <VerifiedBadgeModal
+                    companyName={job.company_name}
+                    address={job.address}
+                    district={job.district}
+                  />
                 )}
               </div>
             </div>
@@ -299,12 +301,21 @@ export default async function JobDetailPage({ params }: JobDetailPageProps) {
             </div>
           </div>
 
-          {/* Safety Warning Box */}
-          <div className="mt-4 flex items-start gap-2.5 p-3.5 rounded-2xl bg-orange-50/80 border border-orange-200/80 text-slate-800">
-            <ShieldAlert className="w-5 h-5 text-[#F58220] shrink-0 mt-0.5" />
-            <p className="text-xs sm:text-sm font-semibold leading-relaxed">
-              Lưu ý: Không đóng bất kỳ khoản phí nào khi đi phỏng vấn/nhận việc.
-            </p>
+          {/* Safety Warning Box + Report Trigger */}
+          <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-orange-50/80 border border-orange-200/80 text-slate-800">
+            <div className="flex items-start gap-2.5">
+              <ShieldAlert className="w-5 h-5 text-[#F58220] shrink-0 mt-0.5" />
+              <p className="text-xs sm:text-sm font-semibold leading-relaxed">
+                Lưu ý: Không đóng bất kỳ khoản phí nào khi đi phỏng vấn/nhận việc.
+              </p>
+            </div>
+            <div className="shrink-0">
+              <ReportJobButton
+                jobId={job.id}
+                jobCode={jobCode}
+                jobTitle={job.title}
+              />
+            </div>
           </div>
 
           {/* Detailed Sections */}

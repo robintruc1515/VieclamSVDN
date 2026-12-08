@@ -14,6 +14,7 @@ import {
   Eraser,
   ExternalLink,
   Eye,
+  Flag,
   Flame,
   GraduationCap,
   Hash,
@@ -62,6 +63,7 @@ import {
   buildDailyDigestFacebookPost,
   buildFacebookPostText,
   type AdminApplicationRow,
+  type AdminJobReportRow,
 } from "@/lib/admin";
 import { getSiteUrl } from "@/lib/site";
 import {
@@ -72,10 +74,12 @@ import ScreeningQuestionsPicker from "@/components/ScreeningQuestionsPicker";
 import { createClient } from "@/lib/supabase/client";
 
 type JobStatusTab = "pending" | "approved" | "closed";
+type AdminTab = JobStatusTab | "reports";
 
 interface AdminDashboardProps {
   initialJobs: DbJobRow[];
   initialApplications: AdminApplicationRow[];
+  initialReports?: AdminJobReportRow[];
   initialSubscribersCount: number;
   adminEmail: string;
 }
@@ -177,6 +181,7 @@ async function copyToClipboard(text: string): Promise<boolean> {
 export default function AdminDashboard({
   initialJobs,
   initialApplications,
+  initialReports = [],
   initialSubscribersCount,
   adminEmail,
 }: AdminDashboardProps) {
@@ -184,6 +189,7 @@ export default function AdminDashboard({
   const [jobs, setJobs] = useState<DbJobRow[]>(initialJobs);
   const [applications, setApplications] =
     useState<AdminApplicationRow[]>(initialApplications);
+  const [reports, setReports] = useState<AdminJobReportRow[]>(initialReports);
   const [subscribersCount] = useState<number>(initialSubscribersCount);
 
   useEffect(() => {
@@ -194,9 +200,14 @@ export default function AdminDashboard({
     setApplications(initialApplications);
   }, [initialApplications]);
 
-  const [activeTab, setActiveTab] = useState<JobStatusTab>("pending");
+  useEffect(() => {
+    setReports(initialReports);
+  }, [initialReports]);
+
+  const [activeTab, setActiveTab] = useState<AdminTab>("pending");
   const [searchQuery, setSearchQuery] = useState("");
   const [busyJobId, setBusyJobId] = useState<string | null>(null);
+  const [busyReportJobId, setBusyReportJobId] = useState<string | null>(null);
   const [busyAppId, setBusyAppId] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
@@ -254,6 +265,82 @@ export default function AdminDashboard({
     () => jobs.filter((j) => j.status === "closed").length,
     [jobs]
   );
+  const pendingReportsCount = useMemo(
+    () => reports.filter((r) => r.status === "pending").length,
+    [reports]
+  );
+
+  const jobById = useMemo(() => {
+    const map = new Map<string, DbJobRow>();
+    for (const job of jobs) {
+      map.set(job.id, job);
+    }
+    return map;
+  }, [jobs]);
+
+  const pendingReportsByJob = useMemo(() => {
+    const map = new Map<string, AdminJobReportRow[]>();
+    for (const report of reports) {
+      if (report.status !== "pending") continue;
+      const list = map.get(report.job_id) ?? [];
+      list.push(report);
+      map.set(report.job_id, list);
+    }
+    return map;
+  }, [reports]);
+
+  const groupedReportedJobs = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        jobId: string;
+        job: DbJobRow | null;
+        reports: AdminJobReportRow[];
+        pendingCount: number;
+        latestAt: string;
+      }
+    >();
+
+    for (const report of reports) {
+      const existing = map.get(report.job_id);
+      if (!existing) {
+        map.set(report.job_id, {
+          jobId: report.job_id,
+          job: jobById.get(report.job_id) ?? null,
+          reports: [report],
+          pendingCount: report.status === "pending" ? 1 : 0,
+          latestAt: report.created_at,
+        });
+      } else {
+        existing.reports.push(report);
+        if (report.status === "pending") {
+          existing.pendingCount += 1;
+        }
+        if (report.created_at > existing.latestAt) {
+          existing.latestAt = report.created_at;
+        }
+      }
+    }
+
+    const q = normalizeVietnamese(searchQuery);
+    const list = Array.from(map.values()).filter((group) => {
+      if (!q) return true;
+      const jobText = group.job
+        ? `${formatJobCode(group.job.job_code, group.job.id)} ${group.job.title} ${group.job.company_name} ${group.job.district}`
+        : group.jobId;
+      const reportsText = group.reports
+        .map((r) => `${r.reason} ${r.note} ${r.reporter_contact}`)
+        .join(" ");
+      return normalizeVietnamese(`${jobText} ${reportsText}`).includes(q);
+    });
+
+    return list.sort((a, b) => {
+      if (a.pendingCount !== b.pendingCount) {
+        return b.pendingCount - a.pendingCount;
+      }
+      return b.latestAt.localeCompare(a.latestAt);
+    });
+  }, [reports, jobById, searchQuery]);
 
   const applicationsByJob = useMemo(() => {
     const map = new Map<string, AdminApplicationRow[]>();
@@ -266,6 +353,7 @@ export default function AdminDashboard({
   }, [applications]);
 
   const filteredJobs = useMemo(() => {
+    if (activeTab === "reports") return [];
     const q = normalizeVietnamese(searchQuery);
     return jobs.filter((job) => {
       if (job.status !== activeTab) return false;
@@ -276,6 +364,89 @@ export default function AdminDashboard({
       return haystack.includes(q);
     });
   }, [jobs, activeTab, searchQuery]);
+
+  const handleHideReportedJob = async (jobId: string) => {
+    setBusyReportJobId(jobId);
+    try {
+      const supabase = createClient();
+      const [jobRes, reportRes] = await Promise.all([
+        supabase
+          .from("jobs")
+          .update({ status: "closed", is_flagged: false })
+          .eq("id", jobId),
+        supabase
+          .from("job_reports")
+          .update({ status: "resolved" })
+          .eq("job_id", jobId)
+          .eq("status", "pending"),
+      ]);
+
+      if (jobRes.error || reportRes.error) {
+        showToast(
+          `Lỗi xử lý báo cáo: ${jobRes.error?.message || reportRes.error?.message}`,
+          "error"
+        );
+        return;
+      }
+
+      setJobs((prev) =>
+        prev.map((j) =>
+          j.id === jobId ? { ...j, status: "closed", is_flagged: false } : j
+        )
+      );
+      setReports((prev) =>
+        prev.map((r) =>
+          r.job_id === jobId && r.status === "pending"
+            ? { ...r, status: "resolved" }
+            : r
+        )
+      );
+      showToast("Đã ẩn tin bị báo cáo và đánh dấu xử lý xong.");
+    } catch {
+      showToast("Lỗi kết nối khi ẩn tin bị báo cáo.", "error");
+    } finally {
+      setBusyReportJobId(null);
+    }
+  };
+
+  const handleDismissJobReports = async (jobId: string) => {
+    setBusyReportJobId(jobId);
+    try {
+      const supabase = createClient();
+      const [reportRes, jobRes] = await Promise.all([
+        supabase
+          .from("job_reports")
+          .update({ status: "resolved" })
+          .eq("job_id", jobId)
+          .eq("status", "pending"),
+        supabase.from("jobs").update({ is_flagged: false }).eq("id", jobId),
+      ]);
+
+      if (reportRes.error || jobRes.error) {
+        showToast(
+          `Lỗi bỏ qua báo cáo: ${reportRes.error?.message || jobRes.error?.message}`,
+          "error"
+        );
+        return;
+      }
+
+      setReports((prev) =>
+        prev.map((r) =>
+          r.job_id === jobId && r.status === "pending"
+            ? { ...r, status: "resolved" }
+            : r
+        )
+      );
+      setJobs((prev) =>
+        prev.map((j) => (j.id === jobId ? { ...j, is_flagged: false } : j))
+      );
+      showToast("Đã bỏ qua báo cáo và gỡ cờ cảnh báo cho tin này.");
+    } catch {
+      showToast("Lỗi kết nối khi bỏ qua báo cáo.", "error");
+    } finally {
+      setBusyReportJobId(null);
+    }
+  };
 
   const handleRefresh = () => {
     setIsRefreshing(true);
@@ -991,8 +1162,8 @@ export default function AdminDashboard({
             )}
           </div>
 
-          {/* 3 Status Filter Tabs */}
-          <div className="grid grid-cols-3 gap-2">
+          {/* 4 Status Filter Tabs */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <button
               type="button"
               onClick={() => setActiveTab("pending")}
@@ -1055,12 +1226,202 @@ export default function AdminDashboard({
                 {closedCount}
               </span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("reports")}
+              className={`min-h-[44px] px-2.5 py-2 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                activeTab === "reports"
+                  ? "bg-red-600 text-white"
+                  : "bg-[#F8FAFC] text-slate-700 hover:bg-red-50 border border-[#E2E8F0]"
+              }`}
+            >
+              <Flag className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Báo cáo xấu</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[11px] leading-none ${
+                  activeTab === "reports"
+                    ? "bg-white/25 text-white"
+                    : pendingReportsCount > 0
+                    ? "bg-red-100 text-red-700"
+                    : "bg-slate-200 text-slate-700"
+                }`}
+              >
+                {pendingReportsCount}
+              </span>
+            </button>
           </div>
         </section>
 
-        {/* ================= JOBS MANAGEMENT LIST ================= */}
+        {/* ================= JOBS / REPORTS MANAGEMENT LIST ================= */}
         <section aria-label="Danh sách tin tuyển dụng quản trị" className="space-y-3.5">
-          {filteredJobs.length === 0 ? (
+          {activeTab === "reports" ? (
+            groupedReportedJobs.length === 0 ? (
+              <div className="bg-white rounded-2xl border border-[#E2E8F0] p-10 text-center">
+                <p className="text-sm sm:text-base font-bold text-slate-800">
+                  {searchQuery
+                    ? "Không tìm thấy báo cáo nào khớp với từ khóa."
+                    : "Hiện chưa có báo cáo xấu nào từ người dùng."}
+                </p>
+              </div>
+            ) : (
+              groupedReportedJobs.map((group) => {
+                const job = group.job;
+                const isBusy = busyReportJobId === group.jobId;
+                const jobCode = job
+                  ? formatJobCode(job.job_code, job.id)
+                  : group.jobId.slice(0, 8);
+
+                return (
+                  <article
+                    key={group.jobId}
+                    className={`bg-white rounded-2xl border p-4 sm:p-5 space-y-3.5 ${
+                      group.pendingCount > 0
+                        ? "border-red-200"
+                        : "border-[#E2E8F0]"
+                    }`}
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+                          {group.pendingCount > 0 ? (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-red-50 text-red-700 border border-red-200 px-2.5 py-0.5 rounded-full">
+                              <Flag className="w-3 h-3" />
+                              {group.pendingCount} báo cáo chờ xử lý
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-green-50 text-[#16A34A] border border-green-200 px-2.5 py-0.5 rounded-full">
+                              <CheckCircle2 className="w-3 h-3" />
+                              Đã xử lý
+                            </span>
+                          )}
+
+                          <span className="inline-flex items-center gap-0.5 text-[11px] font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full">
+                            <Hash className="w-3 h-3 text-slate-400" />
+                            {jobCode}
+                          </span>
+
+                          {job && (
+                            <span
+                              className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
+                                job.status === "approved"
+                                  ? "bg-green-50 text-[#16A34A]"
+                                  : job.status === "pending"
+                                  ? "bg-orange-50 text-[#EA580C]"
+                                  : "bg-slate-100 text-slate-600"
+                              }`}
+                            >
+                              {job.status === "approved"
+                                ? "Đang hiển thị"
+                                : job.status === "pending"
+                                ? "Đang tạm ẩn (Chờ duyệt)"
+                                : "Đã đóng"}
+                            </span>
+                          )}
+
+                          {job?.is_flagged && (
+                            <span className="text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full">
+                              Tự động gắn cờ (≥ 3 báo cáo)
+                            </span>
+                          )}
+                        </div>
+
+                        <h2 className="text-base sm:text-lg font-extrabold text-slate-900 leading-snug">
+                          {job ? job.title : "Tin tuyển dụng không còn tồn tại"}
+                        </h2>
+                        {job && (
+                          <p className="text-sm font-bold text-[#1565C0] mt-0.5">
+                            {job.company_name} • {job.district}
+                          </p>
+                        )}
+                      </div>
+
+                      {job && job.status === "approved" && (
+                        <Link
+                          href={`/viec-lam/${job.id}`}
+                          target="_blank"
+                          className="min-h-[40px] px-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] hover:bg-slate-100 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 shrink-0"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>Xem tin</span>
+                        </Link>
+                      )}
+                    </div>
+
+                    <div className="space-y-2">
+                      {group.reports.map((report) => (
+                        <div
+                          key={report.id}
+                          className="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] p-3 text-xs space-y-1"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-bold text-red-700">
+                              Lý do: {report.reason}
+                            </span>
+                            <span className="text-slate-400">
+                              {formatPostedAt(report.created_at)} •{" "}
+                              {report.status === "pending"
+                                ? "Chờ xử lý"
+                                : "Đã xử lý"}
+                            </span>
+                          </div>
+                          {report.note && (
+                            <p className="text-slate-700 leading-relaxed">
+                              Ghi chú: {report.note}
+                            </p>
+                          )}
+                          {report.reporter_contact && (
+                            <p className="text-slate-500">
+                              Liên hệ người báo cáo: {report.reporter_contact}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+
+                    {job && (
+                      <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-2">
+                        {group.pendingCount > 0 && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleHideReportedJob(job.id)}
+                              className="min-h-[44px] px-4 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                            >
+                              <XCircle className="w-4 h-4" />
+                              <span>Ẩn tin ngay</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleDismissJobReports(job.id)}
+                              className="min-h-[44px] px-4 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-700 font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                            >
+                              <Check className="w-4 h-4 text-[#16A34A]" />
+                              <span>Bỏ qua báo cáo</span>
+                            </button>
+                          </>
+                        )}
+
+                        {job.status !== "approved" && (
+                          <button
+                            type="button"
+                            disabled={busyJobId === job.id || isBusy}
+                            onClick={() => handleUpdateStatus(job, "approved")}
+                            className="min-h-[44px] px-3.5 rounded-xl bg-[#16A34A] hover:bg-green-700 disabled:opacity-60 text-white font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            <Check className="w-4 h-4" />
+                            <span>Duyệt hiển thị lại</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </article>
+                );
+              })
+            )
+          ) : filteredJobs.length === 0 ? (
             <div className="bg-white rounded-2xl border border-[#E2E8F0] p-10 text-center">
               <p className="text-sm sm:text-base font-bold text-slate-800">
                 {searchQuery
@@ -1122,6 +1483,14 @@ export default function AdminDashboard({
                           <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#16A34A] bg-green-50 px-2 py-0.5 rounded-full">
                             <BadgeCheck className="w-3 h-3" />
                             Đã xác thực
+                          </span>
+                        )}
+
+                        {(job.is_flagged ||
+                          (pendingReportsByJob.get(job.id)?.length ?? 0) > 0) && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-red-50 text-red-700 border border-red-200 px-2 py-0.5 rounded-full">
+                            <Flag className="w-3 h-3" />
+                            {pendingReportsByJob.get(job.id)?.length ?? 0} báo cáo xấu
                           </span>
                         )}
                       </div>

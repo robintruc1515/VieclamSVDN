@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import type { DbJobRow } from "@/lib/jobs";
-import type { AdminApplicationRow } from "@/lib/admin";
+import type { AdminApplicationRow, AdminJobReportRow } from "@/lib/admin";
 import AdminDashboard from "@/components/AdminDashboard";
 
 export const dynamic = "force-dynamic";
@@ -16,29 +16,38 @@ export default async function AdminPage() {
     redirect("/admin/login");
   }
 
-  const [jobsRes, applicationsRes, subscribersRes] = await Promise.all([
-    supabase
-      .from("jobs")
-      .select("*")
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("applications")
-      .select("*")
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("subscribers")
-      .select("id", { count: "exact", head: true }),
-  ]);
+  const [jobsRes, applicationsRes, subscribersRes, reportsRes] =
+    await Promise.all([
+      supabase
+        .from("jobs")
+        .select("*")
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("applications")
+        .select("*")
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("subscribers")
+        .select("id", { count: "exact", head: true }),
+      supabase
+        .from("job_reports")
+        .select("*")
+        .order("created_at", { ascending: false }),
+    ]);
 
   const initialJobs = (jobsRes.data ?? []) as DbJobRow[];
   const initialApplications = (applicationsRes.data ??
     []) as AdminApplicationRow[];
   const initialSubscribersCount = subscribersRes.count ?? 0;
+  const initialReports = (
+    reportsRes.error ? [] : reportsRes.data ?? []
+  ) as AdminJobReportRow[];
 
   return (
     <AdminDashboard
       initialJobs={initialJobs}
       initialApplications={initialApplications}
+      initialReports={initialReports}
       initialSubscribersCount={initialSubscribersCount}
       adminEmail={user.email ?? "Admin"}
     />

@@ -17,7 +17,11 @@ import {
 import { UNIVERSITIES, type Job } from "@/data/mockJobs";
 import { useStudentApp } from "@/components/StudentAppProvider";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
-import { normalizePhoneDigits, normalizeScreeningQuestions } from "@/lib/format";
+import {
+  formatJobCode,
+  normalizePhoneDigits,
+  normalizeScreeningQuestions,
+} from "@/lib/format";
 
 interface QuickApplyModalProps {
   job: Job;
@@ -43,8 +47,10 @@ export default function QuickApplyModal({
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [submittedAt, setSubmittedAt] = useState("");
   const wasOpenRef = useRef(false);
 
+  const jobCode = formatJobCode(job.job_code, job.id);
   const screeningQuestions = normalizeScreeningQuestions(job.screening_questions);
 
   // Pre-fill from localStorage only when Bottom Sheet transitions from closed -> open
@@ -179,6 +185,16 @@ export default function QuickApplyModal({
         availableHours: availableHours.trim(),
       });
 
+      const formattedTime = new Intl.DateTimeFormat("vi-VN", {
+        timeZone: "Asia/Ho_Chi_Minh",
+        hour: "2-digit",
+        minute: "2-digit",
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour12: false,
+      }).format(new Date());
+      setSubmittedAt(formattedTime);
       setIsSubmitted(true);
     } catch {
       setError("Lỗi kết nối mạng. Vui lòng kiểm tra Internet và thử lại.");
@@ -231,18 +247,52 @@ export default function QuickApplyModal({
 
         {isSubmitted ? (
           <div className="p-6 text-center pb-safe">
-            <div className="w-16 h-16 rounded-full bg-green-50 text-[#16A34A] flex items-center justify-center mx-auto mb-4 border border-green-200">
+            <div className="w-16 h-16 rounded-full bg-green-50 text-[#16A34A] flex items-center justify-center mx-auto mb-3.5 border border-green-200">
               <CheckCircle2 className="w-9 h-9" />
             </div>
             <h3 className="text-lg font-bold text-slate-900">
               Đã gửi thông tin đến {job.company_name}!
             </h3>
-            <p className="text-sm text-slate-600 mt-2 leading-relaxed">
+            <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
               Hồ sơ của <span className="font-semibold text-slate-900">{fullName}</span>{" "}
-              đã được lưu vào hệ thống và ghi nhớ trên thiết bị cho các lần ứng tuyển 1 chạm tiếp theo.
+              đã được lưu vào hệ thống và ghi nhớ trên thiết bị cho các lần ứng tuyển tiếp theo.
             </p>
 
-            <div className="mt-6 flex flex-col sm:flex-row gap-2.5">
+            <div className="mt-4 rounded-2xl bg-[#F8FAFC] border border-[#E2E8F0] p-3.5 text-left space-y-2 text-xs sm:text-sm">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500">Mã tin</span>
+                <span className="font-extrabold text-[#0D47A1] bg-[#EFF6FF] px-2 py-0.5 rounded-md">
+                  {jobCode}
+                </span>
+              </div>
+              <div className="flex items-start justify-between gap-3">
+                <span className="text-slate-500 shrink-0">Công việc</span>
+                <span className="font-bold text-slate-900 text-right line-clamp-2">
+                  {job.title}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500">Thời gian nộp</span>
+                <span className="font-semibold text-slate-700">
+                  {submittedAt || "Vừa xong"}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/70">
+                <span className="text-slate-500">Trạng thái</span>
+                <span className="inline-flex items-center gap-1 font-bold text-[#0D47A1]">
+                  Đã gửi
+                </span>
+              </div>
+            </div>
+
+            <div className="mt-5 flex flex-col sm:flex-row gap-2.5">
+              <Link
+                href="/don-cua-toi"
+                onClick={handleResetAndClose}
+                className="flex-1 min-h-[48px] inline-flex items-center justify-center bg-[#0D47A1] hover:bg-[#0A3A82] text-white font-bold text-sm px-4 py-3 rounded-2xl transition-colors"
+              >
+                Xem trạng thái đơn của tôi →
+              </Link>
               <a
                 href={`https://zalo.me/${job.zalo_phone}`}
                 target="_blank"
@@ -252,13 +302,6 @@ export default function QuickApplyModal({
                 <MessageCircle className="w-4 h-4" />
                 Nhắn Zalo luôn
               </a>
-              <Link
-                href="/don-cua-toi"
-                onClick={handleResetAndClose}
-                className="flex-1 min-h-[48px] inline-flex items-center justify-center bg-[#0D47A1] hover:bg-[#0A3A82] text-white font-bold text-sm px-4 py-3 rounded-2xl transition-colors"
-              >
-                Theo dõi đơn của tôi →
-              </Link>
             </div>
           </div>
         ) : (

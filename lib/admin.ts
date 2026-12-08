@@ -21,6 +21,16 @@ export interface AdminApplicationRow {
   created_at: string;
 }
 
+export interface AdminJobReportRow {
+  id: string;
+  job_id: string;
+  reason: string;
+  note: string;
+  reporter_contact: string;
+  status: "pending" | "resolved";
+  created_at: string;
+}
+
 export function toFacebookDistrictHashtag(district: string): string {
   const withoutAccents = district
     .normalize("NFD")

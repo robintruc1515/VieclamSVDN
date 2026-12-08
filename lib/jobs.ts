@@ -137,8 +137,12 @@ export async function fetchApprovedJobs(): Promise<{
       return { jobs: [], error: error.message };
     }
 
+    const uniqueRows = Array.from(
+      new Map(((data ?? []) as DbJobRow[]).map((row) => [row.id, row])).values()
+    );
+
     return {
-      jobs: ((data ?? []) as DbJobRow[]).map(mapDbJobToJob),
+      jobs: uniqueRows.map(mapDbJobToJob),
       error: null,
     };
   } catch (err) {
@@ -241,8 +245,12 @@ export async function fetchRecentApprovedJobs(days = 7): Promise<{
       return { jobs: [], error: error.message };
     }
 
+    const uniqueRows = Array.from(
+      new Map(((data ?? []) as DbJobRow[]).map((row) => [row.id, row])).values()
+    );
+
     return {
-      jobs: ((data ?? []) as DbJobRow[]).map(mapDbJobToJob),
+      jobs: uniqueRows.map(mapDbJobToJob),
       error: null,
     };
   } catch (err) {

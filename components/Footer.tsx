@@ -2,7 +2,15 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { MapPin, Phone, Mail, Clock } from "lucide-react";
+import { MapPin, Phone, Mail, Clock, Users } from "lucide-react";
+import {
+  ADMIN_ZALO_PHONE,
+  COMMUNITY_FACEBOOK_URL,
+  CONTACT_EMAIL,
+  CONTACT_LOCATION,
+  formatPhoneDisplay,
+  getAdminZaloUrl,
+} from "@/lib/site";
 
 export default function Footer() {
   const pathname = usePathname();
@@ -12,13 +20,44 @@ export default function Footer() {
     return null;
   }
 
+  const adminZaloUrl = getAdminZaloUrl();
+  const formattedPhone = formatPhoneDisplay(ADMIN_ZALO_PHONE);
+
   return (
     <>
-      {/* ================= MOBILE MINIMALIST 1-LINE COPYRIGHT (< md) ================= */}
+      {/* ================= MOBILE COMPACT FOOTER (< md) ================= */}
       {!isDetailPage && (
-        <footer className="md:hidden px-4 pt-4 pb-24 text-center">
-          <p className="text-xs text-slate-400">
-            © 2026 Việc làm SV Đà Nẵng • Miễn phí 100% cho sinh viên
+        <footer className="md:hidden px-4 pt-5 pb-24 text-center border-t border-slate-200/70 bg-white">
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-xs text-slate-600 font-medium">
+            <a
+              href={adminZaloUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[#0D47A1] font-bold hover:underline"
+            >
+              Zalo Admin: {formattedPhone}
+            </a>
+            <span className="text-slate-300">•</span>
+            <a
+              href={`mailto:${CONTACT_EMAIL}`}
+              className="hover:text-[#0D47A1] transition-colors"
+            >
+              {CONTACT_EMAIL}
+            </a>
+          </div>
+          <div className="mt-1.5">
+            <a
+              href={COMMUNITY_FACEBOOK_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#1877F2] hover:underline"
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>Group Facebook 100k+ Việc làm SV Đà Nẵng</span>
+            </a>
+          </div>
+          <p className="text-[11px] text-slate-400 mt-2">
+            © 2026 svdanang.vn • {CONTACT_LOCATION} • Miễn phí 100% cho sinh viên
           </p>
         </footer>
       )}
@@ -33,54 +72,31 @@ export default function Footer() {
                 VỀ CHÚNG TÔI
               </h3>
               <p className="text-[13px] text-blue-100/90 leading-relaxed">
-                svdanang.vn là cầu nối giữa sinh viên và nhà tuyển dụng tại Đà Nẵng, giúp bạn tìm kiếm cơ hội việc làm phù hợp và phát triển sự nghiệp.
+                svdanang.vn là cầu nối giữa sinh viên và nhà tuyển dụng tại Đà Nẵng, giúp bạn tìm kiếm cơ hội việc làm phù hợp và an toàn.
               </p>
 
-              <div className="flex items-center gap-2.5 mt-4">
+              <div className="flex flex-wrap items-center gap-2.5 mt-4">
                 <a
-                  href="https://facebook.com"
+                  href={COMMUNITY_FACEBOOK_URL}
                   target="_blank"
                   rel="noopener noreferrer"
-                  aria-label="Facebook Việc làm sinh viên Đà Nẵng"
-                  className="w-9 h-9 rounded-full bg-[#1877F2] hover:opacity-90 flex items-center justify-center transition-opacity"
+                  aria-label="Group Facebook Việc làm sinh viên Đà Nẵng"
+                  className="h-9 px-3.5 rounded-full bg-[#1877F2] hover:opacity-90 inline-flex items-center gap-1.5 text-xs font-bold text-white transition-opacity"
                 >
-                  <svg className="w-4 h-4 fill-white" viewBox="0 0 24 24">
+                  <svg className="w-3.5 h-3.5 fill-white shrink-0" viewBox="0 0 24 24">
                     <path d="M14 13.5h2.5l1-4H14v-2c0-1.03 0-2 2-2h1.5V2.14c-.326-.043-1.557-.14-2.857-.14C11.928 2 10 3.657 10 6.7v2.8H7v4h3V22h4v-8.5z" />
                   </svg>
+                  <span>Group 100k+</span>
                 </a>
 
                 <a
-                  href="https://zalo.me"
+                  href={adminZaloUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  aria-label="Zalo Việc làm sinh viên Đà Nẵng"
-                  className="w-9 h-9 rounded-full bg-white hover:opacity-90 text-[#0068FF] flex items-center justify-center font-black text-[10px] tracking-tight transition-opacity"
+                  aria-label="Zalo Admin Việc làm sinh viên Đà Nẵng"
+                  className="h-9 px-3.5 rounded-full bg-white hover:opacity-90 text-[#0068FF] inline-flex items-center justify-center font-black text-xs tracking-tight transition-opacity"
                 >
-                  Zalo
-                </a>
-
-                <a
-                  href="https://tiktok.com"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="TikTok Việc làm sinh viên Đà Nẵng"
-                  className="w-9 h-9 rounded-full bg-[#0F172A] hover:opacity-90 flex items-center justify-center transition-opacity border border-white/15"
-                >
-                  <svg className="w-3.5 h-3.5 fill-white" viewBox="0 0 24 24">
-                    <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1-.1z" />
-                  </svg>
-                </a>
-
-                <a
-                  href="https://youtube.com"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="YouTube Việc làm sinh viên Đà Nẵng"
-                  className="w-9 h-9 rounded-full bg-[#FF0000] hover:opacity-90 flex items-center justify-center transition-opacity"
-                >
-                  <svg className="w-4 h-4 fill-white" viewBox="0 0 24 24">
-                    <path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31.5 31.5 0 0 0 0 12a31.5 31.5 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31.5 31.5 0 0 0 24 12a31.5 31.5 0 0 0-.5-5.8zM9.6 15.6V8.4l6.3 3.6-6.3 3.6z" />
-                  </svg>
+                  Zalo Admin
                 </a>
               </div>
             </div>
@@ -163,18 +179,10 @@ export default function Footer() {
                 </li>
                 <li>
                   <Link
-                    href="/#viec-lam-moi"
-                    className="hover:text-white transition-colors"
+                    href="/don-cua-toi"
+                    className="hover:text-white transition-colors font-semibold"
                   >
-                    Tạo hồ sơ
-                  </Link>
-                </li>
-                <li>
-                  <Link
-                    href="/ban-tin"
-                    className="hover:text-white transition-colors"
-                  >
-                    Bản tin việc làm hôm nay
+                    Đơn ứng tuyển của tôi
                   </Link>
                 </li>
                 <li>
@@ -183,22 +191,6 @@ export default function Footer() {
                     className="hover:text-white transition-colors"
                   >
                     Việc làm đã lưu
-                  </Link>
-                </li>
-                <li>
-                  <Link
-                    href="/ban-tin"
-                    className="hover:text-white transition-colors"
-                  >
-                    Bản tin việc làm hôm nay
-                  </Link>
-                </li>
-                <li>
-                  <Link
-                    href="/don-cua-toi"
-                    className="hover:text-white transition-colors"
-                  >
-                    Đơn ứng tuyển của tôi
                   </Link>
                 </li>
                 <li>
@@ -236,22 +228,6 @@ export default function Footer() {
                 </li>
                 <li>
                   <Link
-                    href="/dang-tin"
-                    className="hover:text-white transition-colors"
-                  >
-                    Quản lý tin tuyển dụng
-                  </Link>
-                </li>
-                <li>
-                  <Link
-                    href="/dang-tin"
-                    className="hover:text-white transition-colors"
-                  >
-                    Tìm hồ sơ ứng viên
-                  </Link>
-                </li>
-                <li>
-                  <Link
                     href="/bao-gia"
                     className="hover:text-[#F58220] font-semibold transition-colors"
                   >
@@ -259,12 +235,24 @@ export default function Footer() {
                   </Link>
                 </li>
                 <li>
-                  <Link
-                    href="/dang-tin"
+                  <a
+                    href={adminZaloUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="hover:text-white transition-colors"
                   >
-                    Hướng dẫn đăng tin
-                  </Link>
+                    Liên hệ duyệt tin / VIP
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href={COMMUNITY_FACEBOOK_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-white transition-colors"
+                  >
+                    Cộng đồng 100k+ SV Đà Nẵng
+                  </a>
                 </li>
               </ul>
             </div>
@@ -277,29 +265,42 @@ export default function Footer() {
               <ul className="space-y-2.5 text-[13px] text-blue-100/90">
                 <li className="flex items-start gap-2.5">
                   <MapPin className="w-4 h-4 text-blue-200 shrink-0 mt-0.5" />
-                  <span>142 Lê Duẩn, Hải Châu, Đà Nẵng</span>
+                  <span>Khu vực: {CONTACT_LOCATION}</span>
                 </li>
                 <li className="flex items-center gap-2.5">
                   <Phone className="w-4 h-4 text-blue-200 shrink-0" />
                   <a
-                    href="tel:02361234567"
-                    className="hover:text-white transition-colors"
+                    href={adminZaloUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-white transition-colors font-semibold"
                   >
-                    0236 123 4567
+                    Zalo / SĐT: {formattedPhone}
                   </a>
                 </li>
                 <li className="flex items-center gap-2.5">
                   <Mail className="w-4 h-4 text-blue-200 shrink-0" />
                   <a
-                    href="mailto:info@svdanang.vn"
+                    href={`mailto:${CONTACT_EMAIL}`}
                     className="hover:text-white transition-colors break-all"
                   >
-                    info@svdanang.vn
+                    {CONTACT_EMAIL}
+                  </a>
+                </li>
+                <li className="flex items-start gap-2.5">
+                  <Users className="w-4 h-4 text-blue-200 shrink-0 mt-0.5" />
+                  <a
+                    href={COMMUNITY_FACEBOOK_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-white transition-colors leading-snug"
+                  >
+                    Cộng đồng: Group Facebook Việc làm SV Đà Nẵng
                   </a>
                 </li>
                 <li className="flex items-center gap-2.5">
                   <Clock className="w-4 h-4 text-blue-200 shrink-0" />
-                  <span>Thứ 2 - Thứ 7: 8:00 - 17:30</span>
+                  <span>Hỗ trợ online hằng ngày: 8:00 - 21:00</span>
                 </li>
               </ul>
             </div>
@@ -307,7 +308,7 @@ export default function Footer() {
 
           <div className="mt-9 pt-5 border-t border-white/15 flex items-center justify-between gap-3 text-xs text-blue-200/85">
             <p>
-              © 2026 svdanang.vn - Kết nối việc làm, dẫn lối tương lai
+              © 2026 svdanang.vn - Kết nối việc làm sinh viên Đà Nẵng
             </p>
             <div className="flex items-center gap-2.5">
               <Link
