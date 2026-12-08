@@ -35,7 +35,9 @@ import {
   formatDeadlineDate,
   getDefaultDeadlineDateString,
   getTodayVnDateString,
+  normalizeScreeningQuestions,
 } from "@/lib/format";
+import ScreeningQuestionsPicker from "@/components/ScreeningQuestionsPicker";
 
 export default function PostJobPage() {
   const [companyName, setCompanyName] = useState("");
@@ -53,6 +55,7 @@ export default function PostJobPage() {
   const [zaloPhone, setZaloPhone] = useState("");
   const [description, setDescription] = useState("");
   const [requirements, setRequirements] = useState("");
+  const [screeningQuestions, setScreeningQuestions] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
@@ -125,10 +128,24 @@ export default function PostJobPage() {
         is_vip: false,
       };
 
-      const payload = deadline ? { ...basePayload, deadline } : basePayload;
-      let { error: insertError } = await supabase.from("jobs").insert(payload);
+      const cleanQuestions = normalizeScreeningQuestions(screeningQuestions);
+      const fullPayload = {
+        ...basePayload,
+        ...(deadline ? { deadline } : {}),
+        ...(cleanQuestions.length > 0
+          ? { screening_questions: cleanQuestions }
+          : {}),
+      };
 
-      if (insertError && deadline && insertError.message.includes("deadline")) {
+      let { error: insertError } = await supabase
+        .from("jobs")
+        .insert(fullPayload);
+
+      if (
+        insertError &&
+        (insertError.message.includes("deadline") ||
+          insertError.message.includes("screening_questions"))
+      ) {
         const retry = await supabase.from("jobs").insert(basePayload);
         insertError = retry.error;
       }
@@ -159,6 +176,7 @@ export default function PostJobPage() {
     setZaloPhone("");
     setDescription("");
     setRequirements("");
+    setScreeningQuestions([]);
     setError("");
     setIsSubmitted(false);
   };
@@ -550,6 +568,11 @@ export default function PostJobPage() {
                   />
                 </div>
               </div>
+
+              <ScreeningQuestionsPicker
+                value={screeningQuestions}
+                onChange={setScreeningQuestions}
+              />
 
               <div className="pt-2">
                 <button

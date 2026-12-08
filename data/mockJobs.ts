@@ -70,6 +70,7 @@ export interface Job {
   created_at?: string;
   deadline?: string | null;
   views_count?: number;
+  screening_questions?: string[];
   is_vip: boolean;
   is_verified: boolean;
   zalo_phone: string;

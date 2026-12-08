@@ -1,6 +1,11 @@
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
-import { formatJobCode, formatPostedAt, type DbJobRow } from "@/lib/format";
+import {
+  formatJobCode,
+  formatPostedAt,
+  normalizeScreeningQuestions,
+  type DbJobRow,
+} from "@/lib/format";
 import type {
   District,
   Job,
@@ -96,6 +101,7 @@ export function mapDbJobToJob(row: DbJobRow): Job {
     created_at: row.created_at,
     deadline: row.deadline ?? null,
     views_count: typeof row.views_count === "number" ? row.views_count : 0,
+    screening_questions: normalizeScreeningQuestions(row.screening_questions),
     is_vip: Boolean(row.is_vip),
     is_verified: Boolean(row.is_verified),
     zalo_phone: row.zalo_phone,

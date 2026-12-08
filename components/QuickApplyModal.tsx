@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   X,
   CheckCircle2,
@@ -11,10 +12,12 @@ import {
   Clock,
   MessageCircle,
   Sparkles,
+  HelpCircle,
 } from "lucide-react";
 import { UNIVERSITIES, type Job } from "@/data/mockJobs";
 import { useStudentApp } from "@/components/StudentAppProvider";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import { normalizePhoneDigits, normalizeScreeningQuestions } from "@/lib/format";
 
 interface QuickApplyModalProps {
   job: Job;
@@ -33,17 +36,23 @@ export default function QuickApplyModal({
   const [phone, setPhone] = useState("");
   const [school, setSchool] = useState("");
   const [availableHours, setAvailableHours] = useState("");
+  const [screeningAnswers, setScreeningAnswers] = useState<
+    Record<string, "Có" | "Không">
+  >({});
   const [isAutoFilled, setIsAutoFilled] = useState(false);
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
   const wasOpenRef = useRef(false);
 
+  const screeningQuestions = normalizeScreeningQuestions(job.screening_questions);
+
   // Pre-fill from localStorage only when Bottom Sheet transitions from closed -> open
   useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
       setIsSubmitted(false);
       setError("");
+      setScreeningAnswers({});
 
       if (studentProfile && studentProfile.fullName) {
         setFullName(studentProfile.fullName);
@@ -95,7 +104,7 @@ export default function QuickApplyModal({
       setError("Vui lòng nhập họ và tên của bạn.");
       return;
     }
-    const cleanPhone = phone.replace(/\s+/g, "");
+    const cleanPhone = normalizePhoneDigits(phone);
     if (!/^(0|\+84)\d{8,10}$/.test(cleanPhone)) {
       setError("Vui lòng nhập số điện thoại / Zalo hợp lệ (VD: 0905123456).");
       return;
@@ -108,6 +117,17 @@ export default function QuickApplyModal({
       setError("Vui lòng chọn hoặc nhập ca rảnh bạn có thể làm.");
       return;
     }
+    if (screeningQuestions.length > 0) {
+      const missingAnswer = screeningQuestions.some(
+        (q) => !screeningAnswers[q]
+      );
+      if (missingAnswer) {
+        setError(
+          "Vui lòng chạm chọn [Có] hoặc [Không] cho câu hỏi sàng lọc nhanh bên dưới."
+        );
+        return;
+      }
+    }
 
     if (!isSupabaseConfigured()) {
       setError("Chưa cấu hình kết nối Supabase.");
@@ -119,13 +139,31 @@ export default function QuickApplyModal({
 
     try {
       const supabase = createClient();
-      const { error: insertError } = await supabase.from("applications").insert({
+      const basePayload = {
         job_id: job.id,
         student_name: fullName.trim(),
-        student_phone: phone.trim(),
+        student_phone: cleanPhone,
         university: school.trim(),
         available_time: availableHours.trim(),
-      });
+      };
+      const fullPayload = {
+        ...basePayload,
+        screening_answers: screeningAnswers,
+        status: "sent",
+      };
+
+      let { error: insertError } = await supabase
+        .from("applications")
+        .insert(fullPayload);
+
+      if (
+        insertError &&
+        (insertError.message.includes("screening_answers") ||
+          insertError.message.includes("status"))
+      ) {
+        const retry = await supabase.from("applications").insert(basePayload);
+        insertError = retry.error;
+      }
 
       if (insertError) {
         setError(
@@ -136,7 +174,7 @@ export default function QuickApplyModal({
 
       saveStudentProfile({
         fullName: fullName.trim(),
-        phone: phone.trim(),
+        phone: cleanPhone,
         school: school.trim(),
         availableHours: availableHours.trim(),
       });
@@ -214,13 +252,13 @@ export default function QuickApplyModal({
                 <MessageCircle className="w-4 h-4" />
                 Nhắn Zalo luôn
               </a>
-              <button
-                type="button"
+              <Link
+                href="/don-cua-toi"
                 onClick={handleResetAndClose}
                 className="flex-1 min-h-[48px] inline-flex items-center justify-center bg-[#0D47A1] hover:bg-[#0A3A82] text-white font-bold text-sm px-4 py-3 rounded-2xl transition-colors"
               >
-                Hoàn tất
-              </button>
+                Theo dõi đơn của tôi →
+              </Link>
             </div>
           </div>
         ) : (
@@ -349,6 +387,65 @@ export default function QuickApplyModal({
                 ))}
               </div>
             </div>
+
+            {screeningQuestions.length > 0 && (
+              <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 space-y-3">
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#0D47A1]">
+                  <HelpCircle className="w-4 h-4 shrink-0" />
+                  <span>Câu hỏi nhanh từ nhà tuyển dụng (chạm chọn):</span>
+                </div>
+
+                <div className="space-y-3">
+                  {screeningQuestions.map((question, index) => {
+                    const answer = screeningAnswers[question];
+                    return (
+                      <div key={`${question}-${index}`} className="space-y-1.5">
+                        <p className="text-xs sm:text-sm font-bold text-slate-800 leading-snug">
+                          {index + 1}. {question}{" "}
+                          <span className="text-red-500">*</span>
+                        </p>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setScreeningAnswers((prev) => ({
+                                ...prev,
+                                [question]: "Có",
+                              }))
+                            }
+                            aria-pressed={answer === "Có"}
+                            className={`min-h-[44px] rounded-xl border text-xs sm:text-sm font-extrabold transition-all cursor-pointer ${
+                              answer === "Có"
+                                ? "bg-[#16A34A] border-[#16A34A] text-white shadow-sm"
+                                : "bg-white border-[#E2E8F0] text-slate-700 hover:border-[#16A34A]"
+                            }`}
+                          >
+                            Có
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setScreeningAnswers((prev) => ({
+                                ...prev,
+                                [question]: "Không",
+                              }))
+                            }
+                            aria-pressed={answer === "Không"}
+                            className={`min-h-[44px] rounded-xl border text-xs sm:text-sm font-extrabold transition-all cursor-pointer ${
+                              answer === "Không"
+                                ? "bg-slate-800 border-slate-800 text-white shadow-sm"
+                                : "bg-white border-[#E2E8F0] text-slate-700 hover:border-slate-400"
+                            }`}
+                          >
+                            Không
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             <div className="pt-2 pb-safe">
               <button

@@ -5,6 +5,7 @@ import {
   Briefcase,
   GraduationCap,
   Bookmark,
+  ClipboardList,
   PlusCircle,
   X,
   Check,
@@ -46,6 +47,7 @@ export default function MobileBottomNav() {
   const isUniTab = isUniSheetOpen || (pathname === "/" && !!mobileUniversity);
   const isSavedTab =
     pathname === "/" && mobileView === "saved" && !isUniSheetOpen;
+  const isAppsTab = pathname === "/don-cua-toi" && !isUniSheetOpen;
   const isPostTab = pathname === "/dang-tin" && !isUniSheetOpen;
 
   const handleSelectUniversity = (uni: University | "") => {
@@ -64,7 +66,7 @@ export default function MobileBottomNav() {
         aria-label="Điều hướng di động"
         className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E2E8F0] pb-safe"
       >
-        <div className="grid grid-cols-4 h-14">
+        <div className="grid grid-cols-5 h-14">
           {/* 1. Việc làm */}
           <button
             type="button"
@@ -73,7 +75,7 @@ export default function MobileBottomNav() {
               setMobileView("jobs");
               if (pathname !== "/") router.push("/");
             }}
-            className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
+            className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold transition-colors ${
               isJobsTab && !mobileUniversity
                 ? "text-[#0D47A1]"
                 : "text-slate-500 active:text-[#0D47A1]"
@@ -91,7 +93,7 @@ export default function MobileBottomNav() {
           <button
             type="button"
             onClick={() => setIsUniSheetOpen(true)}
-            className={`relative min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
+            className={`relative min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold transition-colors ${
               isUniTab
                 ? "text-[#0D47A1]"
                 : "text-slate-500 active:text-[#0D47A1]"
@@ -118,7 +120,7 @@ export default function MobileBottomNav() {
               setMobileView("saved");
               if (pathname !== "/") router.push("/");
             }}
-            className={`relative min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
+            className={`relative min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold transition-colors ${
               isSavedTab
                 ? "text-[#0D47A1]"
                 : "text-slate-500 active:text-[#0D47A1]"
@@ -141,14 +143,35 @@ export default function MobileBottomNav() {
             <span>Đã lưu</span>
           </button>
 
-          {/* 4. Đăng tin */}
+          {/* 4. Đơn nộp (/don-cua-toi) */}
+          <button
+            type="button"
+            onClick={() => {
+              setIsUniSheetOpen(false);
+              router.push("/don-cua-toi");
+            }}
+            className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold transition-colors ${
+              isAppsTab
+                ? "text-[#0D47A1]"
+                : "text-slate-500 active:text-[#0D47A1]"
+            }`}
+          >
+            <ClipboardList
+              className={`w-5 h-5 ${
+                isAppsTab ? "stroke-[2.4]" : "stroke-[1.9]"
+              }`}
+            />
+            <span>Đơn nộp</span>
+          </button>
+
+          {/* 5. Đăng tin */}
           <button
             type="button"
             onClick={() => {
               setIsUniSheetOpen(false);
               router.push("/dang-tin");
             }}
-            className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
+            className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold transition-colors ${
               isPostTab
                 ? "text-[#F58220]"
                 : "text-slate-500 active:text-[#F58220]"

@@ -4,6 +4,7 @@ import {
   formatVnDateLabel,
   getTodayVnDateString,
   getVnDateString,
+  type ApplicationStatus,
   type DbJobRow,
 } from "@/lib/format";
 import { getSiteUrl } from "@/lib/site";
@@ -15,6 +16,8 @@ export interface AdminApplicationRow {
   student_phone: string;
   university: string;
   available_time: string;
+  screening_answers?: Record<string, string> | null;
+  status?: ApplicationStatus | null;
   created_at: string;
 }
 

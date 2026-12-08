@@ -195,10 +195,10 @@ export default function Footer() {
                 </li>
                 <li>
                   <Link
-                    href="/#viec-lam-moi"
+                    href="/don-cua-toi"
                     className="hover:text-white transition-colors"
                   >
-                    Việc làm đã ứng tuyển
+                    Đơn ứng tuyển của tôi
                   </Link>
                 </li>
                 <li>

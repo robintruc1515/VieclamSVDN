@@ -22,6 +22,7 @@ import {
   Newspaper,
   Pencil,
   Phone,
+  PlusCircle,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -32,15 +33,24 @@ import {
 } from "lucide-react";
 import {
   DISTRICTS,
+  JOB_CATEGORIES,
   POST_JOB_UNIVERSITIES,
+  SHIFTS,
   type District,
+  type JobCategory,
+  type ShiftType,
   type UniversityOption,
 } from "@/data/mockJobs";
 import {
+  APPLICATION_STATUS_META,
   formatDeadlineDate,
   formatJobCode,
   formatPostedAt,
   isDeadlineExpired,
+  normalizePhoneDigits,
+  normalizeScreeningAnswers,
+  normalizeScreeningQuestions,
+  type ApplicationStatus,
   type DbJobRow,
 } from "@/lib/format";
 import {
@@ -50,6 +60,7 @@ import {
   type AdminApplicationRow,
 } from "@/lib/admin";
 import { getSiteUrl } from "@/lib/site";
+import ScreeningQuestionsPicker from "@/components/ScreeningQuestionsPicker";
 import { createClient } from "@/lib/supabase/client";
 
 type JobStatusTab = "pending" | "approved" | "closed";
@@ -72,7 +83,53 @@ interface QuickEditFormState {
   deadline: string;
   description: string;
   requirements: string;
+  screening_questions: string[];
 }
+
+interface QuickCreateFormState {
+  title: string;
+  company_name: string;
+  category: JobCategory;
+  district: District;
+  near_university: UniversityOption;
+  salary_text: string;
+  shifts: ShiftType[];
+  address: string;
+  zalo_phone: string;
+  deadline: string;
+  description: string;
+  requirements: string;
+  screening_questions: string[];
+  publishNow: boolean;
+  is_verified: boolean;
+  is_vip: boolean;
+}
+
+const DEFAULT_CREATE_FORM: QuickCreateFormState = {
+  title: "",
+  company_name: "",
+  category: "Part-time",
+  district: "Hải Châu",
+  near_university: "ĐH Kinh Tế",
+  salary_text: "",
+  shifts: ["Xoay ca/Linh hoạt"],
+  address: "",
+  zalo_phone: "",
+  deadline: "",
+  description: "",
+  requirements: "",
+  screening_questions: [],
+  publishNow: true,
+  is_verified: false,
+  is_vip: false,
+};
+
+const APPLICATION_STATUS_OPTIONS: ApplicationStatus[] = [
+  "sent",
+  "viewed",
+  "contacted",
+  "closed",
+];
 
 function normalizeVietnamese(str: string): string {
   return str
@@ -117,16 +174,22 @@ export default function AdminDashboard({
 }: AdminDashboardProps) {
   const router = useRouter();
   const [jobs, setJobs] = useState<DbJobRow[]>(initialJobs);
-  const [applications] = useState<AdminApplicationRow[]>(initialApplications);
+  const [applications, setApplications] =
+    useState<AdminApplicationRow[]>(initialApplications);
   const [subscribersCount] = useState<number>(initialSubscribersCount);
 
   useEffect(() => {
     setJobs(initialJobs);
   }, [initialJobs]);
 
+  useEffect(() => {
+    setApplications(initialApplications);
+  }, [initialApplications]);
+
   const [activeTab, setActiveTab] = useState<JobStatusTab>("pending");
   const [searchQuery, setSearchQuery] = useState("");
   const [busyJobId, setBusyJobId] = useState<string | null>(null);
+  const [busyAppId, setBusyAppId] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
 
@@ -137,6 +200,12 @@ export default function AdminDashboard({
   } | null>(null);
 
   // Modals state
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [createForm, setCreateForm] = useState<QuickCreateFormState>(
+    DEFAULT_CREATE_FORM
+  );
+  const [isCreatingJob, setIsCreatingJob] = useState(false);
+
   const [editingJob, setEditingJob] = useState<DbJobRow | null>(null);
   const [editForm, setEditForm] = useState<QuickEditFormState | null>(null);
   const [isSavingEdit, setIsSavingEdit] = useState(false);
@@ -308,7 +377,129 @@ export default function AdminDashboard({
       deadline: job.deadline ? job.deadline.slice(0, 10) : "",
       description: job.description,
       requirements: job.requirements ?? "",
+      screening_questions: normalizeScreeningQuestions(job.screening_questions),
     });
+  };
+
+  const handleCreateQuickJob = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!createForm.title.trim() || !createForm.company_name.trim()) {
+      showToast("Vui lòng nhập tên quán và vị trí tuyển dụng.", "error");
+      return;
+    }
+    if (createForm.shifts.length === 0) {
+      showToast("Vui lòng chọn ít nhất 1 ca làm việc.", "error");
+      return;
+    }
+
+    setIsCreatingJob(true);
+    try {
+      const supabase = createClient();
+      const basePayload = {
+        title: createForm.title.trim(),
+        company_name: createForm.company_name.trim(),
+        category: createForm.category,
+        district: createForm.district,
+        near_university: createForm.near_university,
+        salary_text: createForm.salary_text.trim(),
+        shifts: createForm.shifts,
+        address: createForm.address.trim(),
+        description: createForm.description.trim(),
+        requirements: createForm.requirements.trim(),
+        zalo_phone: normalizePhoneDigits(createForm.zalo_phone),
+        status: createForm.publishNow ? ("approved" as const) : ("pending" as const),
+        is_verified: createForm.is_verified,
+        is_vip: createForm.is_vip,
+      };
+      const cleanQuestions = normalizeScreeningQuestions(
+        createForm.screening_questions
+      );
+      const fullPayload = {
+        ...basePayload,
+        ...(createForm.deadline ? { deadline: createForm.deadline } : {}),
+        ...(cleanQuestions.length > 0
+          ? { screening_questions: cleanQuestions }
+          : {}),
+      };
+
+      let res = await supabase
+        .from("jobs")
+        .insert(fullPayload)
+        .select("*")
+        .single();
+
+      if (
+        res.error &&
+        (res.error.message.includes("deadline") ||
+          res.error.message.includes("screening_questions"))
+      ) {
+        res = await supabase
+          .from("jobs")
+          .insert(basePayload)
+          .select("*")
+          .single();
+      }
+
+      if (res.error || !res.data) {
+        showToast(
+          `Không thể tạo tin mới: ${res.error?.message ?? "Lỗi không xác định"}`,
+          "error"
+        );
+        return;
+      }
+
+      const createdJob = res.data as DbJobRow;
+      setJobs((prev) => [createdJob, ...prev]);
+      setActiveTab(createdJob.status);
+      setIsCreateModalOpen(false);
+      setCreateForm(DEFAULT_CREATE_FORM);
+      showToast(
+        createdJob.status === "approved"
+          ? "Đã đăng và hiển thị tin tuyển dụng mới!"
+          : "Đã tạo tin mới ở trạng thái Chờ duyệt!"
+      );
+    } catch {
+      showToast("Lỗi kết nối khi đăng tin mới.", "error");
+    } finally {
+      setIsCreatingJob(false);
+    }
+  };
+
+  const handleUpdateApplicationStatus = async (
+    appId: string,
+    nextStatus: ApplicationStatus
+  ) => {
+    setBusyAppId(appId);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase
+        .from("applications")
+        .update({ status: nextStatus })
+        .eq("id", appId);
+
+      if (error) {
+        showToast(
+          error.message.includes("status")
+            ? "Vui lòng chạy supabase/migration_v3.sql để bật trạng thái đơn."
+            : `Không thể cập nhật trạng thái: ${error.message}`,
+          "error"
+        );
+        return;
+      }
+
+      setApplications((prev) =>
+        prev.map((item) =>
+          item.id === appId ? { ...item, status: nextStatus } : item
+        )
+      );
+      showToast(
+        `Đã chuyển trạng thái đơn sang "${APPLICATION_STATUS_META[nextStatus].label}".`
+      );
+    } catch {
+      showToast("Lỗi kết nối khi cập nhật trạng thái đơn.", "error");
+    } finally {
+      setBusyAppId(null);
+    }
   };
 
   const handleSaveQuickEdit = async (e: React.FormEvent) => {
@@ -332,6 +523,9 @@ export default function AdminDashboard({
       const payload = {
         ...basePayload,
         deadline: editForm.deadline || null,
+        screening_questions: normalizeScreeningQuestions(
+          editForm.screening_questions
+        ),
       };
 
       let { error } = await supabase
@@ -340,7 +534,11 @@ export default function AdminDashboard({
         .eq("id", editingJob.id);
 
       let appliedPayload: typeof payload | typeof basePayload = payload;
-      if (error && error.message.includes("deadline")) {
+      if (
+        error &&
+        (error.message.includes("deadline") ||
+          error.message.includes("screening_questions"))
+      ) {
         const retry = await supabase
           .from("jobs")
           .update(basePayload)
@@ -453,6 +651,19 @@ export default function AdminDashboard({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setCreateForm(DEFAULT_CREATE_FORM);
+                setIsCreateModalOpen(true);
+              }}
+              className="min-h-[44px] px-3 sm:px-3.5 rounded-xl bg-[#F58220] hover:bg-[#EA580C] text-white font-bold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <PlusCircle className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">Đăng tin nhanh</span>
+              <span className="sm:hidden">Đăng tin</span>
+            </button>
+
             <Link
               href="/"
               target="_blank"
@@ -1185,6 +1396,14 @@ export default function AdminDashboard({
                 />
               </div>
 
+              <ScreeningQuestionsPicker
+                compact
+                value={editForm.screening_questions}
+                onChange={(questions) =>
+                  setEditForm({ ...editForm, screening_questions: questions })
+                }
+              />
+
               <div className="pt-2 flex items-center gap-2.5">
                 <button
                   type="button"
@@ -1250,54 +1469,139 @@ export default function AdminDashboard({
                   </p>
                 </div>
               ) : (
-                activeModalApplicants.map((app) => (
-                  <div
-                    key={app.id}
-                    className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 space-y-2"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="text-sm font-extrabold text-slate-900">
-                          {app.student_name}
-                        </p>
-                        <p className="text-xs font-semibold text-[#0D47A1] mt-0.5">
-                          {app.university}
-                        </p>
+                activeModalApplicants.map((app) => {
+                  const currentStatus: ApplicationStatus =
+                    app.status === "viewed" ||
+                    app.status === "contacted" ||
+                    app.status === "closed"
+                      ? app.status
+                      : "sent";
+                  const statusMeta = APPLICATION_STATUS_META[currentStatus];
+                  const screeningEntries = Object.entries(
+                    normalizeScreeningAnswers(app.screening_answers)
+                  );
+                  const isAppBusy = busyAppId === app.id;
+
+                  return (
+                    <div
+                      key={app.id}
+                      className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="text-sm font-extrabold text-slate-900">
+                              {app.student_name}
+                            </p>
+                            <span
+                              className={`inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded-full border ${statusMeta.badgeClass}`}
+                            >
+                              {statusMeta.label}
+                            </span>
+                          </div>
+                          <p className="text-xs font-semibold text-[#0D47A1] mt-0.5">
+                            {app.university}
+                          </p>
+                        </div>
+                        <span className="text-[11px] text-slate-400 shrink-0">
+                          {formatPostedAt(app.created_at)}
+                        </span>
                       </div>
-                      <span className="text-[11px] text-slate-400 shrink-0">
-                        {formatPostedAt(app.created_at)}
-                      </span>
-                    </div>
 
-                    <p className="text-xs text-slate-600">
-                      <strong className="text-slate-800">Ca rảnh:</strong>{" "}
-                      {app.available_time}
-                    </p>
-                    <p className="text-xs text-slate-600">
-                      <strong className="text-slate-800">SĐT / Zalo:</strong>{" "}
-                      {app.student_phone}
-                    </p>
+                      <p className="text-xs text-slate-600">
+                        <strong className="text-slate-800">Ca rảnh:</strong>{" "}
+                        {app.available_time}
+                      </p>
+                      <p className="text-xs text-slate-600">
+                        <strong className="text-slate-800">SĐT / Zalo:</strong>{" "}
+                        {app.student_phone}
+                      </p>
 
-                    <div className="pt-1 flex items-center gap-2">
-                      <a
-                        href={`tel:${app.student_phone.replace(/\s+/g, "")}`}
-                        className="flex-1 min-h-[44px] rounded-xl bg-white border border-[#E2E8F0] text-slate-800 font-bold text-xs inline-flex items-center justify-center gap-1.5"
-                      >
-                        <Phone className="w-3.5 h-3.5" />
-                        <span>Gọi điện</span>
-                      </a>
-                      <a
-                        href={`https://zalo.me/${app.student_phone.replace(/\s+/g, "")}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex-1 min-h-[44px] rounded-xl bg-[#0D47A1] text-white font-bold text-xs inline-flex items-center justify-center gap-1.5"
-                      >
-                        <MessageCircle className="w-3.5 h-3.5" />
-                        <span>Nhắn Zalo</span>
-                      </a>
+                      {screeningEntries.length > 0 && (
+                        <div className="rounded-xl bg-white border border-[#E2E8F0] p-2.5 space-y-1.5">
+                          <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">
+                            Trả lời sàng lọc nhanh
+                          </p>
+                          {screeningEntries.map(([question, answer]) => {
+                            const isYes = answer === "Có";
+                            return (
+                              <div
+                                key={question}
+                                className="flex items-start justify-between gap-2 text-xs"
+                              >
+                                <span className="text-slate-700 leading-snug">
+                                  {question}
+                                </span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-md font-extrabold text-[11px] shrink-0 ${
+                                    isYes
+                                      ? "bg-green-100 text-[#15803D]"
+                                      : "bg-slate-200 text-slate-700"
+                                  }`}
+                                >
+                                  {answer}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {/* Quick 1-tap Status Switcher */}
+                      <div className="space-y-1">
+                        <p className="text-[11px] font-bold text-slate-500">
+                          Cập nhật trạng thái đơn:
+                        </p>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                          {APPLICATION_STATUS_OPTIONS.map((statusOption) => {
+                            const optMeta =
+                              APPLICATION_STATUS_META[statusOption];
+                            const selected = currentStatus === statusOption;
+                            return (
+                              <button
+                                key={statusOption}
+                                type="button"
+                                disabled={isAppBusy}
+                                onClick={() =>
+                                  handleUpdateApplicationStatus(
+                                    app.id,
+                                    statusOption
+                                  )
+                                }
+                                className={`min-h-[34px] px-2 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer disabled:opacity-60 ${
+                                  selected
+                                    ? "bg-[#0D47A1] border-[#0D47A1] text-white"
+                                    : "bg-white border-[#E2E8F0] text-slate-600 hover:border-[#0D47A1]"
+                                }`}
+                              >
+                                {optMeta.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="pt-1 flex items-center gap-2">
+                        <a
+                          href={`tel:${app.student_phone.replace(/\s+/g, "")}`}
+                          className="flex-1 min-h-[44px] rounded-xl bg-white border border-[#E2E8F0] text-slate-800 font-bold text-xs inline-flex items-center justify-center gap-1.5"
+                        >
+                          <Phone className="w-3.5 h-3.5" />
+                          <span>Gọi điện</span>
+                        </a>
+                        <a
+                          href={`https://zalo.me/${app.student_phone.replace(/\s+/g, "")}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex-1 min-h-[44px] rounded-xl bg-[#0D47A1] text-white font-bold text-xs inline-flex items-center justify-center gap-1.5"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          <span>Nhắn Zalo</span>
+                        </a>
+                      </div>
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
 
@@ -1318,6 +1622,357 @@ export default function AdminDashboard({
                 </button>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* ================= QUICK CREATE JOB MODAL ================= */}
+      {isCreateModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-sm p-0 sm:p-4"
+          onClick={() => setIsCreateModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="quick-create-title"
+        >
+          <div
+            className="w-full sm:max-w-xl bg-white rounded-t-3xl sm:rounded-2xl border border-[#E2E8F0] max-h-[92vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 sticky top-0 bg-white z-10">
+              <h2
+                id="quick-create-title"
+                className="text-base sm:text-lg font-extrabold text-[#0D47A1]"
+              >
+                Đăng tin nhanh (Admin)
+              </h2>
+              <button
+                type="button"
+                onClick={() => setIsCreateModalOpen(false)}
+                aria-label="Đóng"
+                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-slate-100 flex items-center justify-center text-slate-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateQuickJob} className="p-5 space-y-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Tên quán / doanh nghiệp *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={createForm.company_name}
+                    onChange={(e) =>
+                      setCreateForm({
+                        ...createForm,
+                        company_name: e.target.value,
+                      })
+                    }
+                    placeholder="VD: Highland Coffee"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] text-sm outline-none focus:border-[#0D47A1]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Danh mục *
+                  </label>
+                  <select
+                    value={createForm.category}
+                    onChange={(e) =>
+                      setCreateForm({
+                        ...createForm,
+                        category: e.target.value as JobCategory,
+                      })
+                    }
+                    className="w-full min-h-[44px] px-3 py-2.5 rounded-xl border border-[#E2E8F0] text-sm bg-white outline-none focus:border-[#0D47A1]"
+                  >
+                    {JOB_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Vị trí tuyển dụng *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={createForm.title}
+                  onChange={(e) =>
+                    setCreateForm({ ...createForm, title: e.target.value })
+                  }
+                  placeholder="VD: Nhân viên phục vụ ca tối"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] text-sm outline-none focus:border-[#0D47A1]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Mức lương *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={createForm.salary_text}
+                    onChange={(e) =>
+                      setCreateForm({
+                        ...createForm,
+                        salary_text: e.target.value,
+                      })
+                    }
+                    placeholder="VD: 24.000 - 28.000đ/giờ"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] text-sm outline-none focus:border-[#0D47A1]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    SĐT Zalo *
+                  </label>
+                  <input
+                    type="tel"
+                    required
+                    value={createForm.zalo_phone}
+                    onChange={(e) =>
+                      setCreateForm({
+                        ...createForm,
+                        zalo_phone: e.target.value,
+                      })
+                    }
+                    placeholder="VD: 0905123456"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] text-sm outline-none focus:border-[#0D47A1]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Quận
+                  </label>
+                  <select
+                    value={createForm.district}
+                    onChange={(e) =>
+                      setCreateForm({
+                        ...createForm,
+                        district: e.target.value as District,
+                      })
+                    }
+                    className="w-full min-h-[44px] px-3 py-2.5 rounded-xl border border-[#E2E8F0] text-sm bg-white outline-none focus:border-[#0D47A1]"
+                  >
+                    {DISTRICTS.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Trường gần nhất
+                  </label>
+                  <select
+                    value={createForm.near_university}
+                    onChange={(e) =>
+                      setCreateForm({
+                        ...createForm,
+                        near_university: e.target.value as UniversityOption,
+                      })
+                    }
+                    className="w-full min-h-[44px] px-3 py-2.5 rounded-xl border border-[#E2E8F0] text-sm bg-white outline-none focus:border-[#0D47A1]"
+                  >
+                    {POST_JOB_UNIVERSITIES.map((uni) => (
+                      <option key={uni} value={uni}>
+                        {uni}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <span className="block text-xs font-bold text-slate-700 mb-1">
+                  Ca làm việc *
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {SHIFTS.map((shift) => {
+                    const checked = createForm.shifts.includes(shift);
+                    return (
+                      <button
+                        key={shift}
+                        type="button"
+                        onClick={() =>
+                          setCreateForm((prev) => ({
+                            ...prev,
+                            shifts: checked
+                              ? prev.shifts.filter((s) => s !== shift)
+                              : [...prev.shifts, shift],
+                          }))
+                        }
+                        className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+                          checked
+                            ? "bg-[#0D47A1] text-white border-[#0D47A1]"
+                            : "bg-[#F8FAFC] text-slate-700 border-[#E2E8F0]"
+                        }`}
+                      >
+                        {shift}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Địa chỉ chi tiết *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={createForm.address}
+                    onChange={(e) =>
+                      setCreateForm({ ...createForm, address: e.target.value })
+                    }
+                    placeholder="VD: 120 Nguyễn Văn Linh, Hải Châu"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] text-sm outline-none focus:border-[#0D47A1]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Hạn nộp (mặc định +14 ngày)
+                  </label>
+                  <input
+                    type="date"
+                    value={createForm.deadline}
+                    onChange={(e) =>
+                      setCreateForm({ ...createForm, deadline: e.target.value })
+                    }
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] text-sm outline-none focus:border-[#0D47A1]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Mô tả công việc *
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={createForm.description}
+                  onChange={(e) =>
+                    setCreateForm({
+                      ...createForm,
+                      description: e.target.value,
+                    })
+                  }
+                  placeholder="Mô tả công việc, thời gian linh hoạt, quyền lợi..."
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] text-sm outline-none focus:border-[#0D47A1]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Yêu cầu ứng viên
+                </label>
+                <textarea
+                  rows={2}
+                  value={createForm.requirements}
+                  onChange={(e) =>
+                    setCreateForm({
+                      ...createForm,
+                      requirements: e.target.value,
+                    })
+                  }
+                  placeholder="VD: Sinh viên nhiệt tình, trung thực..."
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] text-sm outline-none focus:border-[#0D47A1]"
+                />
+              </div>
+
+              <ScreeningQuestionsPicker
+                compact
+                value={createForm.screening_questions}
+                onChange={(questions) =>
+                  setCreateForm({
+                    ...createForm,
+                    screening_questions: questions,
+                  })
+                }
+              />
+
+              <div className="flex flex-wrap items-center gap-4 pt-1 text-xs font-semibold text-slate-700">
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={createForm.publishNow}
+                    onChange={(e) =>
+                      setCreateForm({
+                        ...createForm,
+                        publishNow: e.target.checked,
+                      })
+                    }
+                    className="w-4 h-4 accent-[#0D47A1]"
+                  />
+                  <span>Duyệt hiển thị ngay</span>
+                </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={createForm.is_verified}
+                    onChange={(e) =>
+                      setCreateForm({
+                        ...createForm,
+                        is_verified: e.target.checked,
+                      })
+                    }
+                    className="w-4 h-4 accent-[#16A34A]"
+                  />
+                  <span>Tích xanh xác thực</span>
+                </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={createForm.is_vip}
+                    onChange={(e) =>
+                      setCreateForm({ ...createForm, is_vip: e.target.checked })
+                    }
+                    className="w-4 h-4 accent-[#F58220]"
+                  />
+                  <span>Ghim VIP</span>
+                </label>
+              </div>
+
+              <div className="pt-2 flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setIsCreateModalOpen(false)}
+                  className="flex-1 min-h-[48px] rounded-xl bg-slate-100 text-slate-700 font-bold text-sm"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={isCreatingJob}
+                  className="flex-1 min-h-[48px] rounded-xl bg-[#F58220] hover:bg-[#EA580C] disabled:opacity-60 text-white font-bold text-sm"
+                >
+                  {isCreatingJob ? "Đang đăng..." : "Đăng tin ngay"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

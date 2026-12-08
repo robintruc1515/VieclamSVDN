@@ -17,9 +17,9 @@ const NAV_ITEMS = [
   { label: "TRANG CHỦ", href: "/", hasDropdown: false },
   { label: "BẢN TIN", href: "/ban-tin", hasDropdown: false },
   { label: "VIỆC LÀM", href: "/#viec-lam-moi", hasDropdown: true },
+  { label: "ĐƠN CỦA TÔI", href: "/don-cua-toi", hasDropdown: false },
   { label: "BÁO GIÁ", href: "/bao-gia", hasDropdown: false },
   { label: "CẨM NANG", href: "/#cam-nang", hasDropdown: false },
-  { label: "LIÊN HỆ", href: "/#lien-he", hasDropdown: false },
 ];
 
 const TOP_BANNER_STORAGE_KEY = "svdn_top_banner_closed";

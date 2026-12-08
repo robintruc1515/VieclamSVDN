@@ -1,3 +1,73 @@
+export type ApplicationStatus = "sent" | "viewed" | "contacted" | "closed";
+
+export const APPLICATION_STATUS_META: Record<
+  ApplicationStatus,
+  {
+    label: string;
+    badgeClass: string;
+    dotClass: string;
+    stepIndex: number;
+  }
+> = {
+  sent: {
+    label: "Đã gửi",
+    badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
+    dotClass: "bg-slate-500",
+    stepIndex: 0,
+  },
+  viewed: {
+    label: "Đã xem",
+    badgeClass: "bg-[#EFF6FF] text-[#0D47A1] border-blue-200",
+    dotClass: "bg-[#0D47A1]",
+    stepIndex: 1,
+  },
+  contacted: {
+    label: "Đã liên hệ",
+    badgeClass: "bg-green-50 text-[#16A34A] border-green-200",
+    dotClass: "bg-[#16A34A]",
+    stepIndex: 2,
+  },
+  closed: {
+    label: "Đã tuyển đủ",
+    badgeClass: "bg-orange-50 text-[#EA580C] border-orange-200",
+    dotClass: "bg-[#F58220]",
+    stepIndex: 2,
+  },
+};
+
+export const SUGGESTED_SCREENING_QUESTIONS = [
+  "Bạn có phương tiện đi lại (xe máy) không?",
+  "Bạn có thể làm được cuối tuần / lễ Tết không?",
+  "Bạn có thể gắn bó ít nhất 3 tháng không?",
+] as const;
+
+export function normalizeScreeningQuestions(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((item) => (typeof item === "string" ? item.trim() : ""))
+    .filter(Boolean)
+    .slice(0, 3);
+}
+
+export function normalizeScreeningAnswers(
+  raw: unknown
+): Record<string, string> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const result: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    const cleanKey = key.trim();
+    const cleanVal = typeof value === "string" ? value.trim() : "";
+    if (cleanKey && cleanVal) {
+      result[cleanKey] = cleanVal;
+    }
+  }
+  return result;
+}
+
+export function normalizePhoneDigits(phone: string): string {
+  return phone.replace(/\s+/g, "").trim();
+}
+
 export interface DbJobRow {
   id: string;
   job_code?: string | null;
@@ -18,6 +88,7 @@ export interface DbJobRow {
   status: "pending" | "approved" | "closed";
   deadline?: string | null;
   views_count?: number | null;
+  screening_questions?: string[] | null;
   created_at: string;
 }
 

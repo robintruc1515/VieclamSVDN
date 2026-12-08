@@ -136,6 +136,8 @@ export default function HomeJobBoard({
   const [selectedDistrict, setSelectedDistrict] = useState<District | "">("");
   const [selectedShift, setSelectedShift] = useState<ShiftType | "">("");
   const [onlyVip, setOnlyVip] = useState(false);
+  const [onlyVerified, setOnlyVerified] = useState(false);
+  const [onlyPublicSalary, setOnlyPublicSalary] = useState(false);
   const [activeHashtag, setActiveHashtag] = useState<string>("");
   const [sortBy, setSortBy] = useState<JobSortOption>("newest");
   const [showAllDesktopJobs, setShowAllDesktopJobs] = useState(false);
@@ -192,6 +194,8 @@ export default function HomeJobBoard({
     selectedDistrict !== "" ||
     selectedShift !== "" ||
     onlyVip ||
+    onlyVerified ||
+    onlyPublicSalary ||
     activeHashtag !== "" ||
     mobileUniversity !== "";
 
@@ -206,6 +210,8 @@ export default function HomeJobBoard({
     setSelectedDistrict("");
     setSelectedShift("");
     setOnlyVip(false);
+    setOnlyVerified(false);
+    setOnlyPublicSalary(false);
     setActiveHashtag("");
     setMobileUniversity("");
     setActiveMobileChip("ALL");
@@ -359,6 +365,18 @@ export default function HomeJobBoard({
       if (onlyVip && !job.is_vip) {
         return false;
       }
+      if (onlyVerified && !job.is_verified) {
+        return false;
+      }
+      if (onlyPublicSalary) {
+        const normSalary = normalizeVietnamese(job.salary);
+        if (
+          normSalary.includes("thoa thuan") ||
+          normSalary.includes("trao doi")
+        ) {
+          return false;
+        }
+      }
       if (selectedCategory && !job.categories.includes(selectedCategory)) {
         return false;
       }
@@ -415,6 +433,8 @@ export default function HomeJobBoard({
   }, [
     initialJobs,
     onlyVip,
+    onlyVerified,
+    onlyPublicSalary,
     keyword,
     selectedCategory,
     selectedDistrict,
@@ -493,8 +513,42 @@ export default function HomeJobBoard({
             </button>
           </div>
 
-          {/* Horizontal Scrollable 1-Tap Filter Chips */}
+          {/* Horizontal Scrollable 1-Tap Filter Chips + Verified / Public Salary Toggles */}
           <div className="mt-2 -mx-4 px-4 flex items-center gap-2 overflow-x-auto no-scrollbar">
+            <button
+              type="button"
+              aria-pressed={onlyVerified}
+              onClick={() => {
+                setMobileView("jobs");
+                setOnlyVerified((prev) => !prev);
+              }}
+              className={`min-h-[44px] px-3.5 rounded-full text-xs font-bold whitespace-nowrap inline-flex items-center justify-center gap-1 border shrink-0 transition-colors ${
+                onlyVerified
+                  ? "bg-[#16A34A] text-white border-[#16A34A]"
+                  : "bg-white text-slate-700 border-[#E2E8F0] active:bg-green-50"
+              }`}
+            >
+              <span aria-hidden="true">✅</span>
+              <span>Đã xác thực</span>
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={onlyPublicSalary}
+              onClick={() => {
+                setMobileView("jobs");
+                setOnlyPublicSalary((prev) => !prev);
+              }}
+              className={`min-h-[44px] px-3.5 rounded-full text-xs font-bold whitespace-nowrap inline-flex items-center justify-center gap-1 border shrink-0 transition-colors ${
+                onlyPublicSalary
+                  ? "bg-[#F58220] text-white border-[#F58220]"
+                  : "bg-white text-slate-700 border-[#E2E8F0] active:bg-orange-50"
+              }`}
+            >
+              <span aria-hidden="true">💰</span>
+              <span>Công khai lương</span>
+            </button>
+
             {MOBILE_FILTER_CHIPS.map((chip) => {
               const isSelected =
                 mobileView === "jobs" && activeMobileChip === chip.id;
@@ -1083,28 +1137,60 @@ export default function HomeJobBoard({
                 </button>
               </form>
 
-              {/* Popular Keywords Row */}
-              <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-2">
-                <span className="text-[13px] font-bold text-slate-700 shrink-0">
-                  Từ khóa phổ biến:
-                </span>
-                {POPULAR_HASHTAGS.map((item) => {
-                  const isActive = activeHashtag === item.tag;
-                  return (
-                    <button
-                      key={item.tag}
-                      type="button"
-                      onClick={() => handleHashtagClick(item.tag)}
-                      className={`px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                        isActive
-                          ? "bg-[#0D47A1] text-white"
-                          : "bg-[#EFF6FF] hover:bg-blue-100 text-[#1565C0]"
-                      }`}
-                    >
-                      {item.label}
-                    </button>
-                  );
-                })}
+              {/* Popular Keywords & 1-Tap Quality Toggles Row */}
+              <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[13px] font-bold text-slate-700 shrink-0">
+                    Từ khóa phổ biến:
+                  </span>
+                  {POPULAR_HASHTAGS.map((item) => {
+                    const isActive = activeHashtag === item.tag;
+                    return (
+                      <button
+                        key={item.tag}
+                        type="button"
+                        onClick={() => handleHashtagClick(item.tag)}
+                        className={`px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                          isActive
+                            ? "bg-[#0D47A1] text-white"
+                            : "bg-[#EFF6FF] hover:bg-blue-100 text-[#1565C0]"
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={onlyVerified}
+                    onClick={() => setOnlyVerified((prev) => !prev)}
+                    className={`min-h-[36px] px-3 py-1.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
+                      onlyVerified
+                        ? "bg-[#16A34A] text-white border-[#16A34A] shadow-sm"
+                        : "bg-green-50/60 hover:bg-green-50 text-[#15803D] border-green-200"
+                    }`}
+                  >
+                    <span aria-hidden="true">✅</span>
+                    <span>Đã xác thực</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-pressed={onlyPublicSalary}
+                    onClick={() => setOnlyPublicSalary((prev) => !prev)}
+                    className={`min-h-[36px] px-3 py-1.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
+                      onlyPublicSalary
+                        ? "bg-[#F58220] text-white border-[#F58220] shadow-sm"
+                        : "bg-orange-50/70 hover:bg-orange-50 text-[#C2410C] border-orange-200"
+                    }`}
+                  >
+                    <span aria-hidden="true">💰</span>
+                    <span>Công khai lương</span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
