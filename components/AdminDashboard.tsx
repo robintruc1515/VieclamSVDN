@@ -38,6 +38,7 @@ import {
   buildFacebookPostText,
   type AdminApplicationRow,
 } from "@/lib/admin";
+import { getSiteUrl } from "@/lib/site";
 import { createClient } from "@/lib/supabase/client";
 
 type JobStatusTab = "pending" | "approved" | "closed";
@@ -368,9 +369,7 @@ export default function AdminDashboard({
   };
 
   const handleCopyFacebookPost = async (job: DbJobRow) => {
-    const origin =
-      typeof window !== "undefined" ? window.location.origin : "";
-    const text = buildFacebookPostText(job, origin);
+    const text = buildFacebookPostText(job, getSiteUrl());
     const copied = await copyToClipboard(text);
     if (copied) {
       showToast("Đã copy mẫu bài Facebook!");

@@ -127,7 +127,7 @@ export default function AdminLoginPage() {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="admin@vieclamsinhviendanang.vn"
+                  placeholder="admin@svdanang.vn"
                   className="w-full min-h-[48px] pl-10 pr-4 py-3 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] focus:bg-white focus:border-[#0D47A1] outline-none text-sm transition-colors"
                 />
               </div>

@@ -33,7 +33,7 @@ export default function Footer() {
                 VỀ CHÚNG TÔI
               </h3>
               <p className="text-[13px] text-blue-100/90 leading-relaxed">
-                VieclamSinhvienDanang.vn là cầu nối giữa sinh viên và nhà tuyển dụng tại Đà Nẵng, giúp bạn tìm kiếm cơ hội việc làm phù hợp và phát triển sự nghiệp.
+                svdanang.vn là cầu nối giữa sinh viên và nhà tuyển dụng tại Đà Nẵng, giúp bạn tìm kiếm cơ hội việc làm phù hợp và phát triển sự nghiệp.
               </p>
 
               <div className="flex items-center gap-2.5 mt-4">
@@ -259,10 +259,10 @@ export default function Footer() {
                 <li className="flex items-center gap-2.5">
                   <Mail className="w-4 h-4 text-blue-200 shrink-0" />
                   <a
-                    href="mailto:info@vieclamsinhviendanang.vn"
+                    href="mailto:info@svdanang.vn"
                     className="hover:text-white transition-colors break-all"
                   >
-                    info@vieclamsinhviendanang.vn
+                    info@svdanang.vn
                   </a>
                 </li>
                 <li className="flex items-center gap-2.5">
@@ -275,7 +275,7 @@ export default function Footer() {
 
           <div className="mt-9 pt-5 border-t border-white/15 flex items-center justify-between gap-3 text-xs text-blue-200/85">
             <p>
-              © 2026 VieclamSinhvienDanang.vn - Kết nối việc làm, dẫn lối tương lai
+              © 2026 svdanang.vn - Kết nối việc làm, dẫn lối tương lai
             </p>
             <div className="flex items-center gap-2.5">
               <Link

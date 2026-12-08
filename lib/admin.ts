@@ -1,4 +1,5 @@
 import type { DbJobRow } from "@/lib/format";
+import { getSiteUrl } from "@/lib/site";
 
 export interface AdminApplicationRow {
   id: string;
@@ -24,7 +25,10 @@ export function toFacebookDistrictHashtag(district: string): string {
     .join("");
 }
 
-export function buildFacebookPostText(job: DbJobRow, origin: string): string {
+export function buildFacebookPostText(
+  job: DbJobRow,
+  origin: string = getSiteUrl()
+): string {
   const verifiedBadge = job.is_verified ? " ✅ Đã xác thực" : "";
   const shiftsText =
     Array.isArray(job.shifts) && job.shifts.length > 0
@@ -35,7 +39,7 @@ export function buildFacebookPostText(job: DbJobRow, origin: string): string {
       ? ` (Gần ${job.near_university})`
       : "";
   const districtHashtag = toFacebookDistrictHashtag(job.district);
-  const cleanOrigin = origin.replace(/\/+$/, "");
+  const cleanOrigin = (origin || getSiteUrl()).replace(/\/+$/, "");
 
   const lines = [
     `🔥 [TUYỂN DỤNG - ${job.district}] ${job.title}`,
