@@ -24,6 +24,8 @@ import {
   SlidersHorizontal,
   Bookmark,
   Flame,
+  Sparkles,
+  Loader2,
 } from "lucide-react";
 import {
   DISTRICTS,
@@ -77,6 +79,12 @@ const MOBILE_FILTER_CHIPS: { id: MobileChipId; label: string }[] = [
   { id: "Ca tối", label: "Ca tối" },
   { id: "Xoay ca", label: "Xoay ca" },
   { id: "Thời vụ", label: "Thời vụ" },
+];
+
+const AI_SEARCH_PLACEHOLDERS = [
+  "Thử gõ: Rảnh tối gần ĐH Kinh Tế, lương từ 25k/h...",
+  "Thử gõ: Việc pha chế ca chiều ở Hải Châu...",
+  "Thử gõ: Thực tập Frontend gần ĐH FPT hoặc online...",
 ];
 
 function normalizeVietnamese(str: string): string {
@@ -142,6 +150,18 @@ export default function HomeJobBoard({
   const [sortBy, setSortBy] = useState<JobSortOption>("newest");
   const [showAllDesktopJobs, setShowAllDesktopJobs] = useState(false);
 
+  // AI Smart Search states
+  const [isAiSearching, setIsAiSearching] = useState(false);
+  const [aiSummary, setAiSummary] = useState("");
+  const [placeholderIdx, setPlaceholderIdx] = useState(0);
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setPlaceholderIdx((prev) => (prev + 1) % AI_SEARCH_PLACEHOLDERS.length);
+    }, 4000);
+    return () => clearInterval(interval);
+  }, []);
+
   // Mobile-specific states
   const [activeMobileChip, setActiveMobileChip] =
     useState<MobileChipId>("ALL");
@@ -197,7 +217,8 @@ export default function HomeJobBoard({
     onlyVerified ||
     onlyPublicSalary ||
     activeHashtag !== "" ||
-    mobileUniversity !== "";
+    mobileUniversity !== "" ||
+    aiSummary !== "";
 
   const advancedFilterCount =
     (selectedDistrict ? 1 : 0) +
@@ -216,6 +237,26 @@ export default function HomeJobBoard({
     setMobileUniversity("");
     setActiveMobileChip("ALL");
     setSortBy("newest");
+    setAiSummary("");
+  };
+
+  const clearAiFilter = () => {
+    setKeyword("");
+    setSelectedCategory("");
+    setSelectedDistrict("");
+    setSelectedShift("");
+    setMobileUniversity("");
+    setOnlyPublicSalary(false);
+    setActiveHashtag("");
+    setActiveMobileChip("ALL");
+    setAiSummary("");
+  };
+
+  const shouldAutoUseAi = (rawText: string) => {
+    const trimmed = rawText.trim();
+    if (!trimmed) return false;
+    const words = trimmed.split(/\s+/).filter(Boolean);
+    return words.length >= 3 || trimmed.length >= 18;
   };
 
   const handleSelectMobileChip = (chipId: MobileChipId) => {
@@ -289,8 +330,76 @@ export default function HomeJobBoard({
     scrollToDesktopJobs();
   };
 
+  const handleAiSearch = async (rawQuery?: string, scrollOnDesktop = false) => {
+    const queryText = (rawQuery ?? keyword).trim();
+    if (!queryText) return;
+
+    setMobileView("jobs");
+    setIsAiSearching(true);
+    setOpenDropdown(null);
+
+    if (scrollOnDesktop) {
+      setShowAllDesktopJobs(true);
+      scrollToDesktopJobs();
+    }
+
+    const controller = new AbortController();
+    const clientTimer = setTimeout(() => controller.abort(), 5000);
+
+    try {
+      const response = await fetch("/api/ai-search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query: queryText }),
+        signal: controller.signal,
+      });
+
+      const data = (await response.json().catch(() => null)) as {
+        keyword?: string | null;
+        district?: District | null;
+        near_university?: University | null;
+        category?: JobCategory | null;
+        shift?: ShiftType | null;
+        transparent_salary?: boolean;
+        summary_vietnamese?: string;
+        fallback?: boolean;
+      } | null;
+
+      if (!response.ok || !data || data.fallback) {
+        setAiSummary("");
+        return;
+      }
+
+      setKeyword(data.keyword ?? "");
+      setSelectedDistrict(data.district ?? "");
+      setMobileUniversity(data.near_university ?? "");
+      setSelectedCategory(data.category ?? "");
+      setSelectedShift(data.shift ?? "");
+      setOnlyPublicSalary(Boolean(data.transparent_salary));
+      setActiveHashtag("");
+      setOnlyVip(false);
+      setActiveMobileChip("ALL");
+      setShowAllDesktopJobs(true);
+      setAiSummary(
+        data.summary_vietnamese ||
+          "Đã áp dụng bộ lọc thông minh theo nhu cầu của bạn."
+      );
+    } catch {
+      setAiSummary("");
+    } finally {
+      clearTimeout(clientTimer);
+      setIsAiSearching(false);
+    }
+  };
+
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setOpenDropdown(null);
+    if (shouldAutoUseAi(keyword)) {
+      void handleAiSearch(keyword, true);
+      return;
+    }
+    setAiSummary("");
     setShowAllDesktopJobs(true);
     scrollToDesktopJobs();
   };
@@ -465,9 +574,20 @@ export default function HomeJobBoard({
           aria-label="Tìm kiếm và lọc nhanh"
           className="sticky top-14 z-30 bg-[#F8FAFC]/95 backdrop-blur-md border-b border-[#E2E8F0]/80 px-4 pt-2.5 pb-2.5"
         >
-          {/* Pill Search Row + Advanced Filter Sheet Trigger */}
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1">
+          {/* Pill Search Row + AI Search Button + Advanced Filter Sheet Trigger */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (shouldAutoUseAi(keyword)) {
+                void handleAiSearch(keyword, false);
+              } else {
+                setMobileView("jobs");
+                setAiSummary("");
+              }
+            }}
+            className="flex items-center gap-1.5"
+          >
+            <div className="relative flex-1 min-w-0">
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
@@ -476,23 +596,37 @@ export default function HomeJobBoard({
                   setMobileView("jobs");
                   setKeyword(e.target.value);
                 }}
-                placeholder="Tìm quán cafe, gia sư, bán hàng..."
+                placeholder={AI_SEARCH_PLACEHOLDERS[placeholderIdx]}
                 aria-label="Tìm kiếm việc làm"
                 className={`w-full h-11 min-h-[44px] pl-9 ${
-                  keyword ? "pr-10" : "pr-3.5"
-                } rounded-full bg-white border border-[#E2E8F0] text-[13.5px] text-slate-800 placeholder:text-slate-400 focus:border-[#0D47A1] outline-none transition-colors`}
+                  keyword ? "pr-9" : "pr-3"
+                } rounded-full bg-white border border-[#E2E8F0] text-[13px] text-slate-800 placeholder:text-slate-400 focus:border-[#0D47A1] outline-none transition-colors`}
               />
               {keyword && (
                 <button
                   type="button"
                   onClick={() => setKeyword("")}
                   aria-label="Xóa từ khóa"
-                  className="w-11 h-11 min-w-[44px] min-h-[44px] absolute right-0 top-1/2 -translate-y-1/2 flex items-center justify-center text-slate-400"
+                  className="w-10 h-11 min-w-[40px] min-h-[44px] absolute right-0 top-1/2 -translate-y-1/2 flex items-center justify-center text-slate-400"
                 >
                   <X className="w-4 h-4" />
                 </button>
               )}
             </div>
+
+            <button
+              type="button"
+              disabled={isAiSearching || !keyword.trim()}
+              onClick={() => void handleAiSearch(keyword, false)}
+              className="min-h-[44px] px-3 rounded-full bg-[#EFF6FF] active:bg-blue-100 disabled:opacity-55 border border-blue-200 text-[#0D47A1] text-[11.5px] font-extrabold inline-flex items-center justify-center gap-1 shrink-0 transition-colors"
+            >
+              {isAiSearching ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5 text-[#F58220] shrink-0" />
+              )}
+              <span>Tìm bằng AI</span>
+            </button>
 
             <button
               type="button"
@@ -511,7 +645,7 @@ export default function HomeJobBoard({
                 </span>
               )}
             </button>
-          </div>
+          </form>
 
           {/* Horizontal Scrollable 1-Tap Filter Chips + Verified / Public Salary Toggles */}
           <div className="mt-2 -mx-4 px-4 flex items-center gap-2 overflow-x-auto no-scrollbar">
@@ -690,6 +824,32 @@ export default function HomeJobBoard({
                   </div>
                 </div>
               </div>
+
+              {isAiSearching && (
+                <div className="mb-3 flex items-center gap-2 rounded-2xl bg-[#EFF6FF] border border-blue-200 px-3.5 py-2.5 text-xs font-semibold text-[#0D47A1]">
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                  <span>AI đang phân tích nhu cầu của bạn...</span>
+                </div>
+              )}
+
+              {!isAiSearching && aiSummary && (
+                <div className="mb-3 flex items-start justify-between gap-2 rounded-2xl bg-[#EFF6FF] border border-blue-200 px-3.5 py-2.5">
+                  <div className="flex items-start gap-2 min-w-0">
+                    <Sparkles className="w-4 h-4 text-[#0D47A1] shrink-0 mt-0.5" />
+                    <p className="text-xs font-semibold text-[#0D47A1] leading-snug">
+                      {aiSummary}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={clearAiFilter}
+                    className="min-h-[32px] px-2.5 py-1 rounded-xl bg-white border border-blue-200 text-[11px] font-bold text-[#0D47A1] inline-flex items-center gap-1 shrink-0"
+                  >
+                    <X className="w-3 h-3" />
+                    <span>Xóa lọc AI</span>
+                  </button>
+                </div>
+              )}
 
               {mobileUniversity && (
                 <div className="mb-3 flex items-center justify-between gap-2 px-3.5 py-2 rounded-2xl bg-[#EFF6FF] border border-blue-200/80">
@@ -964,15 +1124,15 @@ export default function HomeJobBoard({
               <form
                 ref={searchFormRef}
                 onSubmit={handleSearchSubmit}
-                className="grid grid-cols-2 lg:grid-cols-[1.55fr_1fr_1fr_auto] gap-3"
+                className="grid grid-cols-2 lg:grid-cols-[1.55fr_0.9fr_0.9fr_auto_auto] gap-2.5"
               >
-                <div className="relative">
+                <div className="relative col-span-2 lg:col-span-1">
                   <input
                     type="text"
                     value={keyword}
                     onChange={(e) => setKeyword(e.target.value)}
-                    placeholder="Tìm kiếm việc làm, vị trí..."
-                    aria-label="Tìm kiếm việc làm, vị trí"
+                    placeholder={AI_SEARCH_PLACEHOLDERS[placeholderIdx]}
+                    aria-label="Tìm kiếm việc làm, vị trí hoặc mô tả nhu cầu bằng tiếng Việt"
                     className="w-full h-12 pl-4 pr-11 rounded-xl border border-[#E2E8F0] bg-white text-sm text-slate-800 placeholder:text-slate-400 focus:border-[#1565C0] focus:ring-2 focus:ring-blue-500/15 outline-none transition-all"
                   />
                   {keyword ? (
@@ -1126,11 +1286,26 @@ export default function HomeJobBoard({
                   )}
                 </div>
 
+                {/* AI Smart Search Button */}
+                <button
+                  type="button"
+                  disabled={isAiSearching || !keyword.trim()}
+                  onClick={() => void handleAiSearch(keyword, true)}
+                  className="h-12 px-4 rounded-xl border border-blue-200 bg-[#EFF6FF] hover:bg-blue-100 disabled:opacity-55 active:scale-[0.99] text-[#0D47A1] font-bold text-sm inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+                >
+                  {isAiSearching ? (
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                  ) : (
+                    <Sparkles className="w-4 h-4 text-[#F58220] shrink-0" />
+                  )}
+                  <span>Tìm bằng AI</span>
+                </button>
+
                 {/* Search Button */}
                 <button
                   type="submit"
                   onClick={() => setOpenDropdown(null)}
-                  className="h-12 px-7 rounded-xl bg-[#0D47A1] hover:bg-[#0A3A82] active:scale-[0.99] text-white font-bold text-sm inline-flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
+                  className="h-12 px-6 rounded-xl bg-[#0D47A1] hover:bg-[#0A3A82] active:scale-[0.99] text-white font-bold text-sm inline-flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer whitespace-nowrap"
                 >
                   <Search className="w-4 h-4" />
                   <span>Tìm kiếm</span>
@@ -1320,6 +1495,32 @@ export default function HomeJobBoard({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* LEFT COLUMN: Job Cards */}
             <div className="lg:col-span-8 bg-[#F8FAFC] border border-[#E2E8F0]/80 rounded-2xl p-4">
+              {isAiSearching && (
+                <div className="mb-3 flex items-center gap-2.5 rounded-xl bg-[#EFF6FF] border border-blue-200 px-4 py-3 text-sm font-semibold text-[#0D47A1]">
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                  <span>AI đang phân tích nhu cầu của bạn...</span>
+                </div>
+              )}
+
+              {!isAiSearching && aiSummary && (
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5 rounded-xl bg-[#EFF6FF] border border-blue-200 px-4 py-2.5">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Sparkles className="w-4 h-4 text-[#0D47A1] shrink-0" />
+                    <p className="text-sm font-semibold text-[#0D47A1]">
+                      {aiSummary}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={clearAiFilter}
+                    className="min-h-[34px] px-3 py-1 rounded-lg bg-white hover:bg-blue-100 border border-blue-200 text-xs font-bold text-[#0D47A1] inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Xóa lọc AI</span>
+                  </button>
+                </div>
+              )}
+
               {displayedDesktopJobs.length > 0 ? (
                 <div className="space-y-3">
                   {displayedDesktopJobs.map((job) => (
