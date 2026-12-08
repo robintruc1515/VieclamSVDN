@@ -1428,151 +1428,195 @@ export default function HomeJobBoard({
           <div className="flex items-center justify-between gap-2 mb-4">
             <div className="flex items-center gap-2.5">
               <h2 className="text-xl font-extrabold text-slate-900 uppercase tracking-tight">
-                VIỆC LÀM MỚI NHẤT
+                {mobileView === "saved"
+                  ? `VIỆC LÀM ĐÃ LƯU (${savedJobsList.length})`
+                  : "VIỆC LÀM MỚI NHẤT"}
               </h2>
-              {hasAnyFilter && (
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-semibold bg-[#EFF6FF] text-[#0D47A1] px-2.5 py-1 rounded-full border border-blue-200">
-                    {filteredJobs.length} kết quả phù hợp
-                  </span>
-                  <button
-                    type="button"
-                    onClick={resetAllFilters}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#F58220] hover:text-[#EA580C] px-2 py-1 cursor-pointer"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    Xóa lọc
-                  </button>
-                </div>
+              {mobileView === "saved" ? (
+                <button
+                  type="button"
+                  onClick={() => setMobileView("jobs")}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0D47A1] bg-[#EFF6FF] hover:bg-blue-100 px-3 py-1 rounded-full border border-blue-200 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Xem tất cả việc làm</span>
+                </button>
+              ) : (
+                hasAnyFilter && (
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-semibold bg-[#EFF6FF] text-[#0D47A1] px-2.5 py-1 rounded-full border border-blue-200">
+                      {filteredJobs.length} kết quả phù hợp
+                    </span>
+                    <button
+                      type="button"
+                      onClick={resetAllFilters}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#F58220] hover:text-[#EA580C] px-2 py-1 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Xóa lọc
+                    </button>
+                  </div>
+                )
               )}
             </div>
 
-            <div className="flex items-center gap-3">
-              <div
-                role="group"
-                aria-label="Sắp xếp việc làm"
-                className="inline-flex items-center bg-[#F8FAFC] border border-[#E2E8F0] rounded-full p-1"
-              >
+            {mobileView !== "saved" && (
+              <div className="flex items-center gap-3">
+                <div
+                  role="group"
+                  aria-label="Sắp xếp việc làm"
+                  className="inline-flex items-center bg-[#F8FAFC] border border-[#E2E8F0] rounded-full p-1"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setSortBy("newest")}
+                    className={`px-3 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer ${
+                      sortBy === "newest"
+                        ? "bg-[#0D47A1] text-white"
+                        : "text-slate-600 hover:text-[#0D47A1]"
+                    }`}
+                  >
+                    Mới nhất
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSortBy("expiring")}
+                    className={`px-3 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer ${
+                      sortBy === "expiring"
+                        ? "bg-[#F58220] text-white"
+                        : "text-slate-600 hover:text-[#EA580C]"
+                    }`}
+                  >
+                    Sắp hết hạn
+                  </button>
+                </div>
+
                 <button
                   type="button"
-                  onClick={() => setSortBy("newest")}
-                  className={`px-3 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer ${
-                    sortBy === "newest"
-                      ? "bg-[#0D47A1] text-white"
-                      : "text-slate-600 hover:text-[#0D47A1]"
-                  }`}
+                  onClick={() => {
+                    if (hasAnyFilter) {
+                      resetAllFilters();
+                    }
+                    setShowAllDesktopJobs((prev) => !prev || hasAnyFilter);
+                  }}
+                  className="inline-flex items-center gap-1 text-sm font-semibold text-[#1565C0] hover:text-[#0D47A1] transition-colors cursor-pointer"
                 >
-                  Mới nhất
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSortBy("expiring")}
-                  className={`px-3 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer ${
-                    sortBy === "expiring"
-                      ? "bg-[#F58220] text-white"
-                      : "text-slate-600 hover:text-[#EA580C]"
-                  }`}
-                >
-                  Sắp hết hạn
+                  <span>
+                    {showAllDesktopJobs && !hasAnyFilter
+                      ? "Thu gọn"
+                      : "Xem tất cả"}
+                  </span>
+                  <ArrowRight className="w-4 h-4" />
                 </button>
               </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  if (hasAnyFilter) {
-                    resetAllFilters();
-                  }
-                  setShowAllDesktopJobs((prev) => !prev || hasAnyFilter);
-                }}
-                className="inline-flex items-center gap-1 text-sm font-semibold text-[#1565C0] hover:text-[#0D47A1] transition-colors cursor-pointer"
-              >
-                <span>
-                  {showAllDesktopJobs && !hasAnyFilter
-                    ? "Thu gọn"
-                    : "Xem tất cả"}
-                </span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* LEFT COLUMN: Job Cards */}
             <div className="lg:col-span-8 bg-[#F8FAFC] border border-[#E2E8F0]/80 rounded-2xl p-4">
-              {isAiSearching && (
-                <div className="mb-3 flex items-center gap-2.5 rounded-xl bg-[#EFF6FF] border border-blue-200 px-4 py-3 text-sm font-semibold text-[#0D47A1]">
-                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                  <span>AI đang phân tích nhu cầu của bạn...</span>
-                </div>
-              )}
-
-              {!isAiSearching && aiSummary && (
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5 rounded-xl bg-[#EFF6FF] border border-blue-200 px-4 py-2.5">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Sparkles className="w-4 h-4 text-[#0D47A1] shrink-0" />
-                    <p className="text-sm font-semibold text-[#0D47A1]">
-                      {aiSummary}
-                    </p>
+              {mobileView === "saved" ? (
+                savedJobsList.length > 0 ? (
+                  <div className="space-y-3">
+                    {savedJobsList.map((job) => (
+                      <JobCard key={job.id} job={job} />
+                    ))}
                   </div>
-                  <button
-                    type="button"
-                    onClick={clearAiFilter}
-                    className="min-h-[34px] px-3 py-1 rounded-lg bg-white hover:bg-blue-100 border border-blue-200 text-xs font-bold text-[#0D47A1] inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                    <span>Xóa lọc AI</span>
-                  </button>
-                </div>
-              )}
-
-              {displayedDesktopJobs.length > 0 ? (
-                <div className="space-y-3">
-                  {displayedDesktopJobs.map((job) => (
-                    <JobCard key={job.id} job={job} />
-                  ))}
-
-                  {!hasAnyFilter &&
-                    !showAllDesktopJobs &&
-                    filteredJobs.length > 5 && (
-                      <div className="pt-1 text-center">
-                        <button
-                          type="button"
-                          onClick={() => setShowAllDesktopJobs(true)}
-                          className="inline-flex items-center justify-center gap-1.5 text-sm font-bold text-[#0D47A1] bg-white hover:bg-[#EFF6FF] border border-[#E2E8F0] px-5 py-2.5 rounded-xl min-h-[44px] transition-colors cursor-pointer"
-                        >
-                          <span>
-                            Xem thêm {filteredJobs.length - 5} việc làm mới tại Đà Nẵng
-                          </span>
-                          <ChevronDown className="w-4 h-4" />
-                        </button>
-                      </div>
-                    )}
-                </div>
-              ) : (
-                <div className="bg-white rounded-xl border border-[#E2E8F0] p-10 text-center">
-                  <SearchX className="w-10 h-10 text-slate-300 mx-auto mb-3" />
-                  <h3 className="text-base font-bold text-slate-900">
-                    {dbError
-                      ? "Chưa kết nối được cơ sở dữ liệu việc làm"
-                      : "Không tìm thấy việc làm khớp với điều kiện lọc"}
-                  </h3>
-                  <p className="text-sm text-slate-500 mt-1">
-                    {dbError
-                      ? dbError
-                      : "Hãy thử chọn lại danh mục hoặc địa điểm khác tại Đà Nẵng nhé."}
-                  </p>
-                  {!dbError && (
+                ) : (
+                  <div className="bg-white rounded-xl border border-[#E2E8F0] p-10 text-center">
+                    <Bookmark className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+                    <h3 className="text-base font-bold text-slate-900">
+                      Bạn chưa lưu tin tuyển dụng nào
+                    </h3>
+                    <p className="text-sm text-slate-500 mt-1">
+                      Hãy bấm biểu tượng Lưu trên các thẻ việc làm để xem lại sau nhé.
+                    </p>
                     <button
                       type="button"
-                      onClick={resetAllFilters}
-                      className="mt-4 inline-flex items-center gap-1.5 bg-[#0D47A1] hover:bg-[#0A3A82] text-white font-semibold text-sm px-4 py-2.5 rounded-lg min-h-[44px]"
+                      onClick={() => setMobileView("jobs")}
+                      className="mt-4 inline-flex items-center gap-1.5 bg-[#0D47A1] hover:bg-[#0A3A82] text-white font-semibold text-sm px-4 py-2.5 rounded-lg min-h-[44px] cursor-pointer"
                     >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      Xem tất cả việc làm
+                      Khám phá việc làm
                     </button>
+                  </div>
+                )
+              ) : (
+                <>
+                  {isAiSearching && (
+                    <div className="mb-3 flex items-center gap-2.5 rounded-xl bg-[#EFF6FF] border border-blue-200 px-4 py-3 text-sm font-semibold text-[#0D47A1]">
+                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                      <span>AI đang phân tích nhu cầu của bạn...</span>
+                    </div>
                   )}
-                </div>
+
+                  {!isAiSearching && aiSummary && (
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5 rounded-xl bg-[#EFF6FF] border border-blue-200 px-4 py-2.5">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Sparkles className="w-4 h-4 text-[#0D47A1] shrink-0" />
+                        <p className="text-sm font-semibold text-[#0D47A1]">
+                          {aiSummary}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={clearAiFilter}
+                        className="min-h-[34px] px-3 py-1 rounded-lg bg-white hover:bg-blue-100 border border-blue-200 text-xs font-bold text-[#0D47A1] inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        <span>Xóa lọc AI</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {displayedDesktopJobs.length > 0 ? (
+                    <div className="space-y-3">
+                      {displayedDesktopJobs.map((job) => (
+                        <JobCard key={job.id} job={job} />
+                      ))}
+
+                      {!hasAnyFilter &&
+                        !showAllDesktopJobs &&
+                        filteredJobs.length > 5 && (
+                          <div className="pt-1 text-center">
+                            <button
+                              type="button"
+                              onClick={() => setShowAllDesktopJobs(true)}
+                              className="inline-flex items-center justify-center gap-1.5 text-sm font-bold text-[#0D47A1] bg-white hover:bg-[#EFF6FF] border border-[#E2E8F0] px-5 py-2.5 rounded-xl min-h-[44px] transition-colors cursor-pointer"
+                            >
+                              <span>
+                                Xem thêm {filteredJobs.length - 5} việc làm mới tại Đà Nẵng
+                              </span>
+                              <ChevronDown className="w-4 h-4" />
+                            </button>
+                          </div>
+                        )}
+                    </div>
+                  ) : (
+                    <div className="bg-white rounded-xl border border-[#E2E8F0] p-10 text-center">
+                      <SearchX className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+                      <h3 className="text-base font-bold text-slate-900">
+                        {dbError
+                          ? "Chưa kết nối được cơ sở dữ liệu việc làm"
+                          : "Không tìm thấy việc làm khớp với điều kiện lọc"}
+                      </h3>
+                      <p className="text-sm text-slate-500 mt-1">
+                        {dbError
+                          ? dbError
+                          : "Hãy thử chọn lại danh mục hoặc địa điểm khác tại Đà Nẵng nhé."}
+                      </p>
+                      {!dbError && (
+                        <button
+                          type="button"
+                          onClick={resetAllFilters}
+                          className="mt-4 inline-flex items-center gap-1.5 bg-[#0D47A1] hover:bg-[#0A3A82] text-white font-semibold text-sm px-4 py-2.5 rounded-lg min-h-[44px]"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          Xem tất cả việc làm
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </>
               )}
             </div>
 

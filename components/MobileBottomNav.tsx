@@ -6,7 +6,7 @@ import {
   GraduationCap,
   Bookmark,
   ClipboardList,
-  PlusCircle,
+  User,
   X,
   Check,
   MapPin,
@@ -35,6 +35,9 @@ export default function MobileBottomNav() {
     isUniSheetOpen,
     setIsUniSheetOpen,
     universityCounts,
+    authUser,
+    isAuthModalOpen,
+    openAuthModal,
   } = useStudentApp();
 
   // Hide Bottom Nav on Job Detail Page or Admin pages
@@ -43,12 +46,13 @@ export default function MobileBottomNav() {
   }
 
   const isJobsTab =
-    pathname === "/" && mobileView === "jobs" && !isUniSheetOpen;
-  const isUniTab = isUniSheetOpen || (pathname === "/" && !!mobileUniversity);
+    pathname === "/" && mobileView === "jobs" && !isUniSheetOpen && !isAuthModalOpen;
+  const isUniTab =
+    !isAuthModalOpen && (isUniSheetOpen || (pathname === "/" && !!mobileUniversity));
   const isSavedTab =
-    pathname === "/" && mobileView === "saved" && !isUniSheetOpen;
-  const isAppsTab = pathname === "/don-cua-toi" && !isUniSheetOpen;
-  const isPostTab = pathname === "/dang-tin" && !isUniSheetOpen;
+    pathname === "/" && mobileView === "saved" && !isUniSheetOpen && !isAuthModalOpen;
+  const isAppsTab = pathname === "/don-cua-toi" && !isUniSheetOpen && !isAuthModalOpen;
+  const isAccountTab = isAuthModalOpen;
 
   const handleSelectUniversity = (uni: University | "") => {
     setMobileUniversity(uni);
@@ -164,25 +168,46 @@ export default function MobileBottomNav() {
             <span className="text-[10px] whitespace-nowrap">Đơn của tôi</span>
           </button>
 
-          {/* 5. Đăng tin */}
+          {/* 5. Tài khoản / Đăng nhập */}
           <button
             type="button"
             onClick={() => {
               setIsUniSheetOpen(false);
-              router.push("/dang-tin");
+              openAuthModal();
             }}
             className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold transition-colors ${
-              isPostTab
-                ? "text-[#F58220]"
-                : "text-slate-500 active:text-[#F58220]"
+              isAccountTab
+                ? "text-[#0D47A1]"
+                : "text-slate-500 active:text-[#0D47A1]"
             }`}
           >
-            <PlusCircle
-              className={`w-5 h-5 ${
-                isPostTab ? "stroke-[2.4]" : "stroke-[1.9]"
-              }`}
-            />
-            <span>Đăng tin</span>
+            {authUser ? (
+              authUser.avatarUrl ? (
+                <img
+                  src={authUser.avatarUrl}
+                  alt={authUser.fullName}
+                  referrerPolicy="no-referrer"
+                  className={`w-5 h-5 rounded-full object-cover border ${
+                    isAccountTab ? "border-[#0D47A1]" : "border-slate-300"
+                  }`}
+                />
+              ) : (
+                <span className="w-5 h-5 rounded-full bg-[#0D47A1] text-white text-[10px] font-bold flex items-center justify-center">
+                  {(authUser.fullName || authUser.email || "S")
+                    .charAt(0)
+                    .toUpperCase()}
+                </span>
+              )
+            ) : (
+              <User
+                className={`w-5 h-5 ${
+                  isAccountTab ? "stroke-[2.4]" : "stroke-[1.9]"
+                }`}
+              />
+            )}
+            <span className="text-[10px] whitespace-nowrap">
+              {authUser ? "Tài khoản" : "Đăng nhập"}
+            </span>
           </button>
         </div>
       </nav>

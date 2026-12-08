@@ -13,6 +13,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import { isAdminUser } from "@/lib/auth";
 
 export default function AdminLoginPage() {
   const router = useRouter();
@@ -40,7 +41,7 @@ export default function AdminLoginPage() {
 
     try {
       const supabase = createClient();
-      const { error: authError } = await supabase.auth.signInWithPassword({
+      const { data, error: authError } = await supabase.auth.signInWithPassword({
         email: trimmedEmail,
         password,
       });
@@ -59,6 +60,12 @@ export default function AdminLoginPage() {
         } else {
           setError(`Không thể đăng nhập: ${authError.message}`);
         }
+        return;
+      }
+
+      if (!isAdminUser(data.user)) {
+        await supabase.auth.signOut();
+        setError("Tài khoản này không có quyền quản trị.");
         return;
       }
 

@@ -6,10 +6,8 @@ import { usePathname } from "next/navigation";
 import {
   ChevronDown,
   X,
-  Mail,
-  Lock,
-  CheckCircle2,
   Plus,
+  User,
 } from "lucide-react";
 import { useStudentApp } from "@/components/StudentAppProvider";
 
@@ -65,13 +63,9 @@ function StudentBriefcaseLogo({ compact = false }: { compact?: boolean }) {
 
 export default function Header() {
   const pathname = usePathname();
-  const { setMobileView } = useStudentApp();
+  const { setMobileView, authUser, openAuthModal } = useStudentApp();
   const isDetailPage = pathname.startsWith("/viec-lam/");
 
-  const [loginModalOpen, setLoginModalOpen] = useState(false);
-  const [loginEmail, setLoginEmail] = useState("");
-  const [loginPassword, setLoginPassword] = useState("");
-  const [loginSuccess, setLoginSuccess] = useState(false);
   const [bannerDismissed, setBannerDismissed] = useState(false);
 
   useEffect(() => {
@@ -91,12 +85,6 @@ export default function Header() {
     } catch {
       // Ignore storage errors
     }
-  };
-
-  const handleLoginSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!loginEmail.trim() || !loginPassword.trim()) return;
-    setLoginSuccess(true);
   };
 
   if (pathname.startsWith("/admin")) {
@@ -216,119 +204,50 @@ export default function Header() {
 
           {/* Right Action Buttons */}
           <div className="flex items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                setLoginSuccess(false);
-                setLoginModalOpen(true);
-              }}
-              className="inline-flex items-center justify-center rounded-lg border border-[#1565C0]/40 bg-[#EFF6FF] hover:bg-blue-100 text-[#0D47A1] font-semibold text-[13px] px-4 py-2 transition-colors min-h-[40px] whitespace-nowrap cursor-pointer"
-            >
-              Đăng nhập
-            </button>
+            {authUser ? (
+              <button
+                type="button"
+                onClick={openAuthModal}
+                aria-label="Mở thông tin tài khoản"
+                className="inline-flex items-center gap-2 rounded-full border border-[#1565C0]/30 bg-[#EFF6FF] hover:bg-blue-100 text-[#0D47A1] font-bold text-[13px] pl-1.5 pr-3.5 py-1 transition-colors min-h-[40px] max-w-[180px] cursor-pointer"
+              >
+                {authUser.avatarUrl ? (
+                  <img
+                    src={authUser.avatarUrl}
+                    alt={authUser.fullName}
+                    referrerPolicy="no-referrer"
+                    className="w-7 h-7 rounded-full object-cover border border-white shrink-0"
+                  />
+                ) : (
+                  <span className="w-7 h-7 rounded-full bg-[#0D47A1] text-white text-xs font-extrabold flex items-center justify-center shrink-0">
+                    {(authUser.fullName || authUser.email || "S")
+                      .charAt(0)
+                      .toUpperCase()}
+                  </span>
+                )}
+                <span className="truncate">{authUser.fullName}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={openAuthModal}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#1565C0]/40 bg-[#EFF6FF] hover:bg-blue-100 text-[#0D47A1] font-semibold text-[13px] px-3.5 py-2 transition-colors min-h-[40px] whitespace-nowrap cursor-pointer"
+              >
+                <User className="w-4 h-4 shrink-0" />
+                <span>Đăng nhập</span>
+              </button>
+            )}
 
             <Link
               href="/dang-tin"
-              className="inline-flex items-center justify-center rounded-lg bg-[#F58220] hover:bg-[#EA580C] active:scale-[0.98] text-white font-bold text-[13px] px-4 py-2 shadow-sm transition-all min-h-[40px] whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#F58220] hover:bg-[#EA580C] active:scale-[0.98] text-white font-bold text-[13px] px-4 py-2 shadow-sm transition-all min-h-[40px] whitespace-nowrap"
             >
-              Đăng tin tuyển dụng
+              <Plus className="w-4 h-4 stroke-[2.5]" />
+              <span>Đăng tin tuyển dụng</span>
             </Link>
           </div>
         </div>
       </header>
-
-      {/* Desktop Login Modal */}
-      {loginModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-sm p-4"
-          onClick={() => setLoginModalOpen(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="login-modal-title"
-        >
-          <div
-            className="w-full max-w-md bg-white rounded-2xl p-6 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h2
-                id="login-modal-title"
-                className="text-lg font-extrabold text-[#0D47A1]"
-              >
-                Đăng nhập tài khoản
-              </h2>
-              <button
-                type="button"
-                onClick={() => setLoginModalOpen(false)}
-                className="w-11 h-11 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600"
-                aria-label="Đóng"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {loginSuccess ? (
-              <div className="py-6 text-center">
-                <CheckCircle2 className="w-12 h-12 text-[#16A34A] mx-auto mb-3" />
-                <p className="font-bold text-slate-900">
-                  Đăng nhập thử nghiệm thành công!
-                </p>
-                <p className="text-xs text-slate-500 mt-1">
-                  Xin chào {loginEmail}, bạn có thể lưu việc làm và ứng tuyển nhanh ngay bây giờ.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setLoginModalOpen(false)}
-                  className="mt-5 w-full bg-[#0D47A1] hover:bg-[#0A3A82] text-white font-bold text-sm py-3 rounded-lg min-h-[44px]"
-                >
-                  Tiếp tục tìm việc
-                </button>
-              </div>
-            ) : (
-              <form onSubmit={handleLoginSubmit} className="mt-4 space-y-3.5">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Email hoặc Số điện thoại
-                  </label>
-                  <div className="relative">
-                    <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      required
-                      value={loginEmail}
-                      onChange={(e) => setLoginEmail(e.target.value)}
-                      placeholder="sinhvien@danang.edu.vn"
-                      className="w-full pl-10 pr-3.5 py-2.5 rounded-lg border border-slate-200 text-sm focus:border-[#1565C0] outline-none min-h-[44px]"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Mật khẩu
-                  </label>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="password"
-                      required
-                      value={loginPassword}
-                      onChange={(e) => setLoginPassword(e.target.value)}
-                      placeholder="••••••••"
-                      className="w-full pl-10 pr-3.5 py-2.5 rounded-lg border border-slate-200 text-sm focus:border-[#1565C0] outline-none min-h-[44px]"
-                    />
-                  </div>
-                </div>
-                <button
-                  type="submit"
-                  className="w-full bg-[#0D47A1] hover:bg-[#0A3A82] text-white font-bold text-sm py-3 rounded-lg transition-colors min-h-[44px]"
-                >
-                  Đăng nhập
-                </button>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
     </>
   );
 }

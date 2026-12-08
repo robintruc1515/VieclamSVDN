@@ -4,6 +4,7 @@ import "./globals.css";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import MobileBottomNav from "@/components/MobileBottomNav";
+import AuthAccountModal from "@/components/AuthAccountModal";
 import { StudentAppProvider } from "@/components/StudentAppProvider";
 import { DEFAULT_OG_IMAGE, SITE_NAME, getSiteUrl } from "@/lib/site";
 
@@ -80,6 +81,7 @@ export default function RootLayout({
           <main className="flex-1">{children}</main>
           <Footer />
           <MobileBottomNav />
+          <AuthAccountModal />
         </StudentAppProvider>
       </body>
     </html>

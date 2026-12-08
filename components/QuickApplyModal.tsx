@@ -34,7 +34,7 @@ export default function QuickApplyModal({
   isOpen,
   onClose,
 }: QuickApplyModalProps) {
-  const { studentProfile, saveStudentProfile } = useStudentApp();
+  const { studentProfile, saveStudentProfile, authUser } = useStudentApp();
 
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
@@ -44,6 +44,7 @@ export default function QuickApplyModal({
     Record<string, "Có" | "Không">
   >({});
   const [isAutoFilled, setIsAutoFilled] = useState(false);
+  const [isNameFromAuth, setIsNameFromAuth] = useState(false);
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
@@ -66,12 +67,18 @@ export default function QuickApplyModal({
         setSchool(studentProfile.school);
         setAvailableHours(studentProfile.availableHours);
         setIsAutoFilled(true);
+        setIsNameFromAuth(false);
+      } else if (authUser && authUser.fullName) {
+        setFullName((prev) => prev || authUser.fullName);
+        setIsAutoFilled(false);
+        setIsNameFromAuth(true);
       } else {
         setIsAutoFilled(false);
+        setIsNameFromAuth(false);
       }
     }
     wasOpenRef.current = isOpen;
-  }, [isOpen, studentProfile]);
+  }, [isOpen, studentProfile, authUser]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -312,6 +319,16 @@ export default function QuickApplyModal({
                 <span>
                   Đã điền sẵn thông tin đã lưu của bạn. Chỉ cần bấm{" "}
                   <strong>Gửi hồ sơ ngay</strong>!
+                </span>
+              </div>
+            )}
+
+            {!isAutoFilled && isNameFromAuth && (
+              <div className="flex items-start gap-2 p-3 rounded-2xl bg-[#EFF6FF] border border-blue-200/80 text-xs font-semibold text-[#0D47A1]">
+                <Sparkles className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>
+                  Đã tự điền <strong>Họ tên</strong> từ tài khoản Google của
+                  bạn.
                 </span>
               </div>
             )}
