@@ -4,12 +4,14 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   BadgeCheck,
   CalendarClock,
   Check,
   CheckCircle2,
   ClipboardCopy,
   Clock,
+  Eraser,
   ExternalLink,
   Eye,
   Flame,
@@ -26,10 +28,12 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Users,
   X,
   XCircle,
+  Zap,
 } from "lucide-react";
 import {
   DISTRICTS,
@@ -60,6 +64,7 @@ import {
   type AdminApplicationRow,
 } from "@/lib/admin";
 import { getSiteUrl } from "@/lib/site";
+import { parseFacebookJob } from "@/lib/parseFacebookJob";
 import ScreeningQuestionsPicker from "@/components/ScreeningQuestionsPicker";
 import { createClient } from "@/lib/supabase/client";
 
@@ -205,6 +210,9 @@ export default function AdminDashboard({
     DEFAULT_CREATE_FORM
   );
   const [isCreatingJob, setIsCreatingJob] = useState(false);
+  const [fbRawText, setFbRawText] = useState("");
+  const [parseWarnings, setParseWarnings] = useState<string[]>([]);
+  const [parseNotice, setParseNotice] = useState("");
 
   const [editingJob, setEditingJob] = useState<DbJobRow | null>(null);
   const [editForm, setEditForm] = useState<QuickEditFormState | null>(null);
@@ -453,6 +461,9 @@ export default function AdminDashboard({
       setActiveTab(createdJob.status);
       setIsCreateModalOpen(false);
       setCreateForm(DEFAULT_CREATE_FORM);
+      setFbRawText("");
+      setParseWarnings([]);
+      setParseNotice("");
       showToast(
         createdJob.status === "approved"
           ? "Đã đăng và hiển thị tin tuyển dụng mới!"
@@ -463,6 +474,53 @@ export default function AdminDashboard({
     } finally {
       setIsCreatingJob(false);
     }
+  };
+
+  const handleParseFacebookPost = () => {
+    if (!fbRawText.trim()) {
+      showToast("Vui lòng dán nội dung bài Facebook cần tách trước.", "error");
+      return;
+    }
+
+    const parsed = parseFacebookJob(fbRawText);
+
+    setCreateForm((prev) => ({
+      ...prev,
+      title: parsed.title || prev.title,
+      company_name: parsed.company_name,
+      category: parsed.category,
+      district: parsed.district || prev.district,
+      near_university: parsed.near_university,
+      salary_text: parsed.salary_text || prev.salary_text,
+      shifts: parsed.shifts.length > 0 ? parsed.shifts : prev.shifts,
+      address: parsed.address,
+      zalo_phone: parsed.zalo_phone,
+      description: parsed.description || parsed.cleaned_text,
+      requirements: parsed.requirements,
+    }));
+
+    setParseWarnings(parsed.missing_fields);
+
+    const notes: string[] = [];
+    if (parsed.is_remote) {
+      notes.push("Nhận diện việc làm Remote/Online (đã chọn mục Online)");
+    }
+    if (parsed.detected_work_modes.length > 0) {
+      notes.push(`Hình thức: ${parsed.detected_work_modes.join(", ")}`);
+    }
+    if (parsed.detected_university_note) {
+      notes.push(parsed.detected_university_note);
+    }
+    setParseNotice(notes.join(" • "));
+
+    showToast("Đã tách tin & điền tự động vào form bên dưới!");
+  };
+
+  const handleClearCreateParser = () => {
+    setFbRawText("");
+    setParseWarnings([]);
+    setParseNotice("");
+    setCreateForm(DEFAULT_CREATE_FORM);
   };
 
   const handleUpdateApplicationStatus = async (
@@ -655,6 +713,9 @@ export default function AdminDashboard({
               type="button"
               onClick={() => {
                 setCreateForm(DEFAULT_CREATE_FORM);
+                setFbRawText("");
+                setParseWarnings([]);
+                setParseNotice("");
                 setIsCreateModalOpen(true);
               }}
               className="min-h-[44px] px-3 sm:px-3.5 rounded-xl bg-[#F58220] hover:bg-[#EA580C] text-white font-bold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer"
@@ -1657,6 +1718,66 @@ export default function AdminDashboard({
             </div>
 
             <form onSubmit={handleCreateQuickJob} className="p-5 space-y-3.5">
+              {/* Smart Facebook Post Parser Box */}
+              <div className="rounded-2xl border border-blue-200/90 bg-gradient-to-br from-[#EFF6FF] to-slate-50 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs sm:text-sm font-extrabold text-[#0D47A1] inline-flex items-center gap-1.5">
+                    <Zap className="w-4 h-4 text-[#F58220] fill-[#F58220] shrink-0" />
+                    <span>⚡ Dán bài Facebook để tách tin tự động</span>
+                  </p>
+                  <span className="text-[10.5px] font-bold text-[#0D47A1] bg-white border border-blue-200 px-2 py-0.5 rounded-full shrink-0">
+                    Chạy tức thì
+                  </span>
+                </div>
+
+                <textarea
+                  rows={4}
+                  value={fbRawText}
+                  onChange={(e) => setFbRawText(e.target.value)}
+                  placeholder="Dán nguyên văn bài tuyển dụng copy từ Facebook vào đây (hỗ trợ dọn #hashtag, Xem thêm/Ẩn bớt, tách lương, SĐT Zalo, quận, ca làm, mô tả & yêu cầu)..."
+                  aria-label="Nội dung bài Facebook gốc"
+                  className="w-full px-3 py-2.5 rounded-xl border border-blue-200 bg-white focus:border-[#0D47A1] outline-none text-xs sm:text-sm leading-relaxed"
+                />
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleParseFacebookPost}
+                    className="flex-1 sm:flex-none min-h-[40px] px-4 rounded-xl bg-[#0D47A1] hover:bg-[#0A3A82] active:scale-[0.98] text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Tách tin &amp; Điền form ngay</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleClearCreateParser}
+                    className="min-h-[40px] px-3.5 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Eraser className="w-3.5 h-3.5" />
+                    <span>Xóa trắng</span>
+                  </button>
+                </div>
+
+                {parseWarnings.length > 0 && (
+                  <div className="flex items-start gap-2 rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-semibold text-amber-800">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <span>
+                      ⚠️ Bài gốc chưa có:{" "}
+                      <strong className="font-extrabold">
+                        {parseWarnings.join(", ")}
+                      </strong>
+                    </span>
+                  </div>
+                )}
+
+                {parseNotice && (
+                  <p className="text-[11px] font-semibold text-[#0D47A1] bg-white/80 border border-blue-100 rounded-xl px-3 py-1.5">
+                    {parseNotice}
+                  </p>
+                )}
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
