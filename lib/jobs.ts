@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
-import { formatPostedAt, type DbJobRow } from "@/lib/format";
+import { formatJobCode, formatPostedAt, type DbJobRow } from "@/lib/format";
 import type {
   District,
   Job,
@@ -70,6 +70,7 @@ export function mapDbJobToJob(row: DbJobRow): Job {
 
   return {
     id: row.id,
+    job_code: formatJobCode(row.job_code, row.id),
     title: row.title,
     company_name: row.company_name,
     company_logo: row.company_logo,
@@ -93,6 +94,8 @@ export function mapDbJobToJob(row: DbJobRow): Job {
         : "Thỏa thuận theo lịch học của sinh viên",
     posted_at: formatPostedAt(row.created_at),
     created_at: row.created_at,
+    deadline: row.deadline ?? null,
+    views_count: typeof row.views_count === "number" ? row.views_count : 0,
     is_vip: Boolean(row.is_vip),
     is_verified: Boolean(row.is_verified),
     zalo_phone: row.zalo_phone,
@@ -203,5 +206,46 @@ export async function fetchRelatedJobs(
     return (sameAreaOrCat.length > 0 ? sameAreaOrCat : mapped).slice(0, limit);
   } catch {
     return [];
+  }
+}
+
+export async function fetchRecentApprovedJobs(days = 7): Promise<{
+  jobs: Job[];
+  error: string | null;
+}> {
+  if (!isSupabaseConfigured()) {
+    return {
+      jobs: [],
+      error: "Chưa cấu hình biến môi trường Supabase trong file .env.local.",
+    };
+  }
+
+  try {
+    const sinceDate = new Date(Date.now() - days * 86400000).toISOString();
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from("jobs")
+      .select("*")
+      .eq("status", "approved")
+      .gte("created_at", sinceDate)
+      .order("created_at", { ascending: false })
+      .order("is_vip", { ascending: false });
+
+    if (error) {
+      return { jobs: [], error: error.message };
+    }
+
+    return {
+      jobs: ((data ?? []) as DbJobRow[]).map(mapDbJobToJob),
+      error: null,
+    };
+  } catch (err) {
+    return {
+      jobs: [],
+      error:
+        err instanceof Error
+          ? err.message
+          : "Không thể kết nối đến Supabase.",
+    };
   }
 }

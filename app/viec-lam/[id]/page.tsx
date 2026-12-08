@@ -5,10 +5,12 @@ import {
   ArrowLeft,
   BadgeCheck,
   Briefcase,
+  CalendarClock,
   CheckCircle2,
   CircleDollarSign,
   Clock,
   GraduationCap,
+  Hash,
   MapPin,
   ShieldAlert,
   Sparkles,
@@ -20,7 +22,13 @@ import { fetchApprovedJobById, fetchRelatedJobs } from "@/lib/jobs";
 import JobDetailActions from "@/components/JobDetailActions";
 import JobCard from "@/components/JobCard";
 import BrandLogo from "@/components/BrandLogo";
+import JobViewCounter from "@/components/JobViewCounter";
 import { DEFAULT_OG_IMAGE, SITE_NAME, getSiteUrl } from "@/lib/site";
+import {
+  formatDeadlineDate,
+  formatJobCode,
+  isDeadlineExpired,
+} from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -90,6 +98,9 @@ export default async function JobDetailPage({ params }: JobDetailPageProps) {
 
   const relatedJobs = await fetchRelatedJobs(job, 3);
   const siteUrl = getSiteUrl();
+  const jobCode = formatJobCode(job.job_code, job.id);
+  const deadlineLabel = formatDeadlineDate(job.deadline);
+  const expired = isDeadlineExpired(job.deadline);
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -97,6 +108,7 @@ export default async function JobDetailPage({ params }: JobDetailPageProps) {
     title: job.title,
     description: [...job.description, ...job.requirements].join(" "),
     datePosted: job.created_at ?? new Date().toISOString(),
+    ...(job.deadline ? { validThrough: job.deadline.slice(0, 10) } : {}),
     employmentType:
       job.category === "Thực tập sinh" ? "INTERN" : "PART_TIME",
     hiringOrganization: {
@@ -154,13 +166,26 @@ export default async function JobDetailPage({ params }: JobDetailPageProps) {
 
             <div className="flex-1 min-w-0">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1 bg-[#EFF6FF] text-[#0D47A1] text-xs font-bold px-2.5 py-0.5 rounded-lg">
-                  <Briefcase className="w-3.5 h-3.5" />
-                  {job.category}
-                </span>
-                <span className="text-xs font-medium text-slate-400 md:text-[#F58220] md:font-semibold">
-                  {job.posted_at}
-                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 bg-[#EFF6FF] text-[#0D47A1] text-xs font-bold px-2.5 py-0.5 rounded-lg">
+                    <Briefcase className="w-3.5 h-3.5" />
+                    {job.category}
+                  </span>
+                  <span className="inline-flex items-center gap-1 bg-slate-100 text-slate-700 text-xs font-bold px-2.5 py-0.5 rounded-lg">
+                    <Hash className="w-3 h-3 text-slate-500" />
+                    Mã tin: {jobCode}
+                  </span>
+                </div>
+                <div className="flex items-center gap-3 text-xs">
+                  <JobViewCounter
+                    jobId={job.id}
+                    initialViews={job.views_count ?? 0}
+                    className="font-medium text-slate-500"
+                  />
+                  <span className="font-medium text-slate-400 md:text-[#F58220] md:font-semibold">
+                    {job.posted_at}
+                  </span>
+                </div>
               </div>
 
               <h1 className="mt-1.5 text-lg sm:text-2xl font-extrabold text-slate-900 leading-snug">
@@ -185,7 +210,7 @@ export default async function JobDetailPage({ params }: JobDetailPageProps) {
           <JobDetailActions job={job} mode="inline" />
 
           {/* Key Metadata Box */}
-          <div className="mt-4 sm:mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3.5 p-4 rounded-2xl bg-[#F8FAFC] border border-[#E2E8F0]">
+          <div className="mt-4 sm:mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3.5 p-4 rounded-2xl bg-[#F8FAFC] border border-[#E2E8F0]">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-orange-50 text-[#F58220] flex items-center justify-center shrink-0">
                 <CircleDollarSign className="w-5 h-5" />
@@ -194,6 +219,25 @@ export default async function JobDetailPage({ params }: JobDetailPageProps) {
                 <p className="text-xs font-medium text-slate-500">Mức lương</p>
                 <p className="text-base font-extrabold text-[#F58220]">
                   {job.salary}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#EFF6FF] text-[#0D47A1] flex items-center justify-center shrink-0">
+                <CalendarClock className="w-4 h-4" />
+              </div>
+              <div>
+                <p className="text-xs font-medium text-slate-500">
+                  Hạn nộp hồ sơ
+                </p>
+                <p
+                  className={`text-sm font-bold ${
+                    expired ? "text-red-600" : "text-slate-800"
+                  }`}
+                >
+                  {deadlineLabel ? `Hạn nộp: ${deadlineLabel}` : "Đang cập nhật"}
+                  {expired && " (Đã hết hạn)"}
                 </p>
               </div>
             </div>
@@ -212,7 +256,7 @@ export default async function JobDetailPage({ params }: JobDetailPageProps) {
               </div>
             </div>
 
-            <div className="sm:col-span-2 flex items-start gap-3 pt-3 border-t border-slate-200/70">
+            <div className="sm:col-span-3 flex items-start gap-3 pt-3 border-t border-slate-200/70">
               <div className="w-10 h-10 rounded-xl bg-[#EFF6FF] text-[#0D47A1] flex items-center justify-center shrink-0">
                 <MapPin className="w-4 h-4" />
               </div>
@@ -230,7 +274,7 @@ export default async function JobDetailPage({ params }: JobDetailPageProps) {
               </div>
             </div>
 
-            <div className="sm:col-span-2 flex items-start gap-3 pt-3 border-t border-slate-200/70">
+            <div className="sm:col-span-3 flex items-start gap-3 pt-3 border-t border-slate-200/70">
               <div className="w-10 h-10 rounded-xl bg-[#EFF6FF] text-[#0D47A1] flex items-center justify-center shrink-0">
                 <Clock className="w-4 h-4" />
               </div>

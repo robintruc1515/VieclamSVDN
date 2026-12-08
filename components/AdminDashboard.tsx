@@ -5,17 +5,21 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   BadgeCheck,
+  CalendarClock,
   Check,
   CheckCircle2,
   ClipboardCopy,
   Clock,
   ExternalLink,
+  Eye,
   Flame,
   GraduationCap,
+  Hash,
   LogOut,
   Mail,
   MapPin,
   MessageCircle,
+  Newspaper,
   Pencil,
   Phone,
   RefreshCw,
@@ -32,9 +36,16 @@ import {
   type District,
   type UniversityOption,
 } from "@/data/mockJobs";
-import { formatPostedAt, type DbJobRow } from "@/lib/format";
+import {
+  formatDeadlineDate,
+  formatJobCode,
+  formatPostedAt,
+  isDeadlineExpired,
+  type DbJobRow,
+} from "@/lib/format";
 import {
   buildApplicantsSummaryText,
+  buildDailyDigestFacebookPost,
   buildFacebookPostText,
   type AdminApplicationRow,
 } from "@/lib/admin";
@@ -58,6 +69,7 @@ interface QuickEditFormState {
   district: District;
   near_university: UniversityOption;
   address: string;
+  deadline: string;
   description: string;
   requirements: string;
 }
@@ -177,7 +189,7 @@ export default function AdminDashboard({
       if (job.status !== activeTab) return false;
       if (!q) return true;
       const haystack = normalizeVietnamese(
-        `${job.title} ${job.company_name} ${job.district} ${job.zalo_phone} ${job.near_university}`
+        `${formatJobCode(job.job_code, job.id)} ${job.title} ${job.company_name} ${job.district} ${job.zalo_phone} ${job.near_university}`
       );
       return haystack.includes(q);
     });
@@ -293,6 +305,7 @@ export default function AdminDashboard({
       district: (job.district as District) || "Hải Châu",
       near_university: (job.near_university as UniversityOption) || "Khác",
       address: job.address,
+      deadline: job.deadline ? job.deadline.slice(0, 10) : "",
       description: job.description,
       requirements: job.requirements ?? "",
     });
@@ -305,7 +318,7 @@ export default function AdminDashboard({
     setIsSavingEdit(true);
     try {
       const supabase = createClient();
-      const payload = {
+      const basePayload = {
         title: editForm.title.trim(),
         company_name: editForm.company_name.trim(),
         salary_text: editForm.salary_text.trim(),
@@ -316,11 +329,25 @@ export default function AdminDashboard({
         description: editForm.description.trim(),
         requirements: editForm.requirements.trim(),
       };
+      const payload = {
+        ...basePayload,
+        deadline: editForm.deadline || null,
+      };
 
-      const { error } = await supabase
+      let { error } = await supabase
         .from("jobs")
         .update(payload)
         .eq("id", editingJob.id);
+
+      let appliedPayload: typeof payload | typeof basePayload = payload;
+      if (error && error.message.includes("deadline")) {
+        const retry = await supabase
+          .from("jobs")
+          .update(basePayload)
+          .eq("id", editingJob.id);
+        error = retry.error;
+        appliedPayload = basePayload;
+      }
 
       if (error) {
         showToast(`Không thể lưu chỉnh sửa: ${error.message}`, "error");
@@ -329,7 +356,7 @@ export default function AdminDashboard({
 
       setJobs((prev) =>
         prev.map((item) =>
-          item.id === editingJob.id ? { ...item, ...payload } : item
+          item.id === editingJob.id ? { ...item, ...appliedPayload } : item
         )
       );
       setEditingJob(null);
@@ -373,6 +400,16 @@ export default function AdminDashboard({
     const copied = await copyToClipboard(text);
     if (copied) {
       showToast("Đã copy mẫu bài Facebook!");
+    } else {
+      showToast("Trình duyệt chặn copy tự động. Vui lòng thử lại.", "error");
+    }
+  };
+
+  const handleCopyDailyDigestPost = async () => {
+    const text = buildDailyDigestFacebookPost(jobs, getSiteUrl());
+    const copied = await copyToClipboard(text);
+    if (copied) {
+      showToast("Đã copy link Bản tin hôm nay kèm mẫu bài FB!");
     } else {
       showToast("Trình duyệt chặn copy tự động. Vui lòng thử lại.", "error");
     }
@@ -546,6 +583,42 @@ export default function AdminDashboard({
           </div>
         </section>
 
+        {/* ================= DAILY DIGEST FB POST QUICK BAR ================= */}
+        <section className="bg-gradient-to-r from-orange-50 to-amber-50/70 rounded-2xl border border-orange-200/80 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-[#F58220] text-white flex items-center justify-center shrink-0">
+              <Newspaper className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-extrabold text-slate-900">
+                Đăng tổng hợp mỗi tối lên Group 100k thành viên
+              </p>
+              <p className="text-[11px] sm:text-xs text-slate-600 truncate">
+                Gồm các tin đã duyệt mới nhất + link {getSiteUrl()}/ban-tin
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              href="/ban-tin"
+              target="_blank"
+              className="min-h-[44px] px-3.5 rounded-xl border border-orange-200 bg-white hover:bg-orange-50 text-slate-700 font-bold text-xs inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Xem bản tin</span>
+            </Link>
+            <button
+              type="button"
+              onClick={handleCopyDailyDigestPost}
+              className="flex-1 sm:flex-none min-h-[44px] px-4 rounded-xl bg-[#F58220] hover:bg-[#EA580C] active:scale-[0.98] text-white font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+            >
+              <ClipboardCopy className="w-4 h-4 shrink-0" />
+              <span>Copy link Bản tin hôm nay kèm mẫu bài FB</span>
+            </button>
+          </div>
+        </section>
+
         {/* ================= SEARCH & 3 STATUS TABS ================= */}
         <section className="bg-white rounded-2xl border border-[#E2E8F0] p-3.5 sm:p-4 space-y-3">
           {/* Quick Search */}
@@ -686,6 +759,11 @@ export default function AdminDashboard({
                           {job.category}
                         </span>
 
+                        <span className="inline-flex items-center gap-0.5 text-[11px] font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full">
+                          <Hash className="w-3 h-3 text-slate-400" />
+                          {formatJobCode(job.job_code, job.id)}
+                        </span>
+
                         {job.is_vip && (
                           <span className="inline-flex items-center gap-0.5 text-[11px] font-bold bg-[#F58220] text-white px-2 py-0.5 rounded-full">
                             <Flame className="w-3 h-3 fill-current" />
@@ -741,7 +819,7 @@ export default function AdminDashboard({
                           : "Linh hoạt"}
                       </span>
                     </p>
-                    <p className="flex items-center gap-1.5 sm:col-span-2">
+                    <p className="flex items-center gap-1.5">
                       <Phone className="w-3.5 h-3.5 text-[#0D47A1] shrink-0" />
                       <span>
                         Zalo liên hệ:{" "}
@@ -753,6 +831,27 @@ export default function AdminDashboard({
                         >
                           {job.zalo_phone}
                         </a>
+                      </span>
+                    </p>
+                    <p className="flex items-center gap-1.5 flex-wrap">
+                      <CalendarClock className="w-3.5 h-3.5 text-[#0D47A1] shrink-0" />
+                      <span>
+                        Hạn nộp:{" "}
+                        <strong
+                          className={
+                            isDeadlineExpired(job.deadline)
+                              ? "text-red-600"
+                              : "text-slate-800"
+                          }
+                        >
+                          {formatDeadlineDate(job.deadline) || "Chưa đặt"}
+                        </strong>
+                        {isDeadlineExpired(job.deadline) ? " (Hết hạn)" : ""}
+                      </span>
+                      <span className="text-slate-300">•</span>
+                      <Eye className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <span>
+                        {(job.views_count ?? 0).toLocaleString("vi-VN")} lượt xem
                       </span>
                     </p>
                   </div>
@@ -1026,19 +1125,35 @@ export default function AdminDashboard({
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Địa chỉ chi tiết
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={editForm.address}
-                  onChange={(e) =>
-                    setEditForm({ ...editForm, address: e.target.value })
-                  }
-                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] text-sm outline-none focus:border-[#0D47A1]"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Địa chỉ chi tiết
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={editForm.address}
+                    onChange={(e) =>
+                      setEditForm({ ...editForm, address: e.target.value })
+                    }
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] text-sm outline-none focus:border-[#0D47A1]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Hạn nộp hồ sơ
+                  </label>
+                  <input
+                    type="date"
+                    value={editForm.deadline}
+                    onChange={(e) =>
+                      setEditForm({ ...editForm, deadline: e.target.value })
+                    }
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] text-sm outline-none focus:border-[#0D47A1]"
+                  />
+                </div>
               </div>
 
               <div>

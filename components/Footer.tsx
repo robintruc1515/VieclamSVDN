@@ -98,6 +98,14 @@ export default function Footer() {
                 </li>
                 <li>
                   <Link
+                    href="/ban-tin"
+                    className="hover:text-white transition-colors"
+                  >
+                    Bản tin việc làm hôm nay
+                  </Link>
+                </li>
+                <li>
+                  <Link
                     href="/#viec-lam-moi"
                     className="hover:text-white transition-colors"
                   >
@@ -147,6 +155,14 @@ export default function Footer() {
               <ul className="space-y-2 text-[13px] text-blue-100/90">
                 <li>
                   <Link
+                    href="/ban-tin"
+                    className="hover:text-white transition-colors"
+                  >
+                    Bản tin việc làm hôm nay
+                  </Link>
+                </li>
+                <li>
+                  <Link
                     href="/#viec-lam-moi"
                     className="hover:text-white transition-colors"
                   >
@@ -155,10 +171,26 @@ export default function Footer() {
                 </li>
                 <li>
                   <Link
+                    href="/ban-tin"
+                    className="hover:text-white transition-colors"
+                  >
+                    Bản tin việc làm hôm nay
+                  </Link>
+                </li>
+                <li>
+                  <Link
                     href="/#viec-lam-moi"
                     className="hover:text-white transition-colors"
                   >
                     Việc làm đã lưu
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    href="/ban-tin"
+                    className="hover:text-white transition-colors"
+                  >
+                    Bản tin việc làm hôm nay
                   </Link>
                 </li>
                 <li>
@@ -220,8 +252,8 @@ export default function Footer() {
                 </li>
                 <li>
                   <Link
-                    href="/dang-tin"
-                    className="hover:text-white transition-colors"
+                    href="/bao-gia"
+                    className="hover:text-[#F58220] font-semibold transition-colors"
                   >
                     Bảng giá dịch vụ
                   </Link>

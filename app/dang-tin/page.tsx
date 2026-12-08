@@ -10,6 +10,7 @@ import {
   GraduationCap,
   CircleDollarSign,
   Clock,
+  CalendarClock,
   Phone,
   FileText,
   Send,
@@ -30,6 +31,11 @@ import {
   type JobCategory,
 } from "@/data/mockJobs";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import {
+  formatDeadlineDate,
+  getDefaultDeadlineDateString,
+  getTodayVnDateString,
+} from "@/lib/format";
 
 export default function PostJobPage() {
   const [companyName, setCompanyName] = useState("");
@@ -43,6 +49,7 @@ export default function PostJobPage() {
     "Xoay ca/Linh hoạt",
   ]);
   const [address, setAddress] = useState("");
+  const [deadline, setDeadline] = useState("");
   const [zaloPhone, setZaloPhone] = useState("");
   const [description, setDescription] = useState("");
   const [requirements, setRequirements] = useState("");
@@ -101,7 +108,7 @@ export default function PostJobPage() {
 
     try {
       const supabase = createClient();
-      const { error: insertError } = await supabase.from("jobs").insert({
+      const basePayload = {
         title: jobTitle.trim(),
         company_name: companyName.trim(),
         category,
@@ -116,7 +123,15 @@ export default function PostJobPage() {
         status: "pending",
         is_verified: false,
         is_vip: false,
-      });
+      };
+
+      const payload = deadline ? { ...basePayload, deadline } : basePayload;
+      let { error: insertError } = await supabase.from("jobs").insert(payload);
+
+      if (insertError && deadline && insertError.message.includes("deadline")) {
+        const retry = await supabase.from("jobs").insert(basePayload);
+        insertError = retry.error;
+      }
 
       if (insertError) {
         setError(
@@ -140,6 +155,7 @@ export default function PostJobPage() {
     setSalary("");
     setSelectedShifts(["Xoay ca/Linh hoạt"]);
     setAddress("");
+    setDeadline("");
     setZaloPhone("");
     setDescription("");
     setRequirements("");
@@ -217,6 +233,12 @@ export default function PostJobPage() {
               <p className="text-slate-600">
                 <span className="font-semibold text-slate-700">Zalo liên hệ:</span>{" "}
                 {zaloPhone}
+              </p>
+              <p className="text-slate-600">
+                <span className="font-semibold text-slate-700">Hạn nộp hồ sơ:</span>{" "}
+                {deadline
+                  ? formatDeadlineDate(deadline)
+                  : `Mặc định 14 ngày (${formatDeadlineDate(getDefaultDeadlineDateString(14))})`}
               </p>
             </div>
 
@@ -464,6 +486,29 @@ export default function PostJobPage() {
                     className="w-full pl-10 pr-4 py-3 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] focus:bg-white focus:border-[#0D47A1] outline-none text-sm min-h-[46px]"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="post-deadline"
+                  className="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5"
+                >
+                  Hạn nộp hồ sơ (không bắt buộc)
+                </label>
+                <div className="relative">
+                  <CalendarClock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="post-deadline"
+                    type="date"
+                    min={getTodayVnDateString()}
+                    value={deadline}
+                    onChange={(e) => setDeadline(e.target.value)}
+                    className="w-full pl-10 pr-4 py-3 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] focus:bg-white focus:border-[#0D47A1] outline-none text-sm min-h-[46px]"
+                  />
+                </div>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Nếu để trống, hệ thống tự động đặt hạn nộp mặc định là 14 ngày sau ngày đăng.
+                </p>
               </div>
 
               <div>

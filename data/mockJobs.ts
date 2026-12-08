@@ -50,6 +50,7 @@ export type BrandKey =
 
 export interface Job {
   id: string;
+  job_code?: string;
   title: string;
   company_name: string;
   company_logo?: string | null;
@@ -67,6 +68,8 @@ export interface Job {
   shift_detail: string;
   posted_at: string;
   created_at?: string;
+  deadline?: string | null;
+  views_count?: number;
   is_vip: boolean;
   is_verified: boolean;
   zalo_phone: string;

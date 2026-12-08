@@ -47,6 +47,9 @@ import JobCard from "@/components/JobCard";
 import BrandLogo from "@/components/BrandLogo";
 import { useStudentApp } from "@/components/StudentAppProvider";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import { isDeadlineExpired } from "@/lib/format";
+
+type JobSortOption = "newest" | "expiring";
 
 interface HomeJobBoardProps {
   initialJobs: Job[];
@@ -134,6 +137,7 @@ export default function HomeJobBoard({
   const [selectedShift, setSelectedShift] = useState<ShiftType | "">("");
   const [onlyVip, setOnlyVip] = useState(false);
   const [activeHashtag, setActiveHashtag] = useState<string>("");
+  const [sortBy, setSortBy] = useState<JobSortOption>("newest");
   const [showAllDesktopJobs, setShowAllDesktopJobs] = useState(false);
 
   // Mobile-specific states
@@ -205,6 +209,7 @@ export default function HomeJobBoard({
     setActiveHashtag("");
     setMobileUniversity("");
     setActiveMobileChip("ALL");
+    setSortBy("newest");
   };
 
   const handleSelectMobileChip = (chipId: MobileChipId) => {
@@ -350,7 +355,7 @@ export default function HomeJobBoard({
   const filteredJobs = useMemo(() => {
     const normQuery = normalizeVietnamese(keyword);
 
-    return initialJobs.filter((job) => {
+    const matched = initialJobs.filter((job) => {
       if (onlyVip && !job.is_vip) {
         return false;
       }
@@ -376,11 +381,36 @@ export default function HomeJobBoard({
       }
       if (normQuery) {
         const haystack = normalizeVietnamese(
-          `${job.title} ${job.company_name} ${job.district} ${job.work_type} ${job.categories.join(" ")} ${job.near_university} ${job.address}`
+          `${job.job_code ?? ""} ${job.title} ${job.company_name} ${job.district} ${job.work_type} ${job.categories.join(" ")} ${job.near_university} ${job.address}`
         );
         if (!haystack.includes(normQuery)) return false;
       }
       return true;
+    });
+
+    return [...matched].sort((a, b) => {
+      // Luôn ưu tiên tin còn hạn lên trước tin hết hạn
+      const aExpired = isDeadlineExpired(a.deadline);
+      const bExpired = isDeadlineExpired(b.deadline);
+      if (aExpired !== bExpired) {
+        return aExpired ? 1 : -1;
+      }
+
+      if (sortBy === "expiring") {
+        const aDeadline = a.deadline?.slice(0, 10) || "9999-12-31";
+        const bDeadline = b.deadline?.slice(0, 10) || "9999-12-31";
+        if (aDeadline !== bDeadline) {
+          return aDeadline.localeCompare(bDeadline);
+        }
+      }
+
+      if (a.is_vip !== b.is_vip) {
+        return a.is_vip ? -1 : 1;
+      }
+
+      const aTime = a.created_at ? new Date(a.created_at).getTime() : 0;
+      const bTime = b.created_at ? new Date(b.created_at).getTime() : 0;
+      return bTime - aTime;
     });
   }, [
     initialJobs,
@@ -391,6 +421,7 @@ export default function HomeJobBoard({
     mobileUniversity,
     selectedShift,
     activeHashtag,
+    sortBy,
   ]);
 
   const savedJobsList = useMemo(
@@ -542,8 +573,8 @@ export default function HomeJobBoard({
           ) : (
             /* DEFAULT MOBILE JOB FEED */
             <div>
-              {/* Active University / Filter Summary Bar */}
-              <div className="flex items-center justify-between gap-2 mb-2.5">
+              {/* Active University / Filter Summary & Sort Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
                 <p className="text-xs font-semibold text-slate-500">
                   {hasAnyFilter ? (
                     <>
@@ -563,16 +594,47 @@ export default function HomeJobBoard({
                   )}
                 </p>
 
-                {hasAnyFilter && (
-                  <button
-                    type="button"
-                    onClick={resetAllFilters}
-                    className="min-h-[44px] -my-2 px-2.5 inline-flex items-center gap-1 text-xs font-bold text-[#F58220]"
+                <div className="flex items-center gap-1.5">
+                  {hasAnyFilter && (
+                    <button
+                      type="button"
+                      onClick={resetAllFilters}
+                      className="min-h-[36px] px-2 inline-flex items-center gap-1 text-xs font-bold text-[#F58220]"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Xóa lọc</span>
+                    </button>
+                  )}
+
+                  <div
+                    role="group"
+                    aria-label="Sắp xếp tin tuyển dụng"
+                    className="inline-flex items-center bg-white border border-[#E2E8F0] rounded-full p-0.5"
                   >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Xóa lọc</span>
-                  </button>
-                )}
+                    <button
+                      type="button"
+                      onClick={() => setSortBy("newest")}
+                      className={`min-h-[32px] px-2.5 rounded-full text-[11px] font-bold transition-colors ${
+                        sortBy === "newest"
+                          ? "bg-[#0D47A1] text-white"
+                          : "text-slate-600"
+                      }`}
+                    >
+                      Mới nhất
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSortBy("expiring")}
+                      className={`min-h-[32px] px-2.5 rounded-full text-[11px] font-bold transition-colors ${
+                        sortBy === "expiring"
+                          ? "bg-[#F58220] text-white"
+                          : "text-slate-600"
+                      }`}
+                    >
+                      Sắp hết hạn
+                    </button>
+                  </div>
+                </div>
               </div>
 
               {mobileUniversity && (
@@ -1119,23 +1181,54 @@ export default function HomeJobBoard({
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                if (hasAnyFilter) {
-                  resetAllFilters();
-                }
-                setShowAllDesktopJobs((prev) => !prev || hasAnyFilter);
-              }}
-              className="inline-flex items-center gap-1 text-sm font-semibold text-[#1565C0] hover:text-[#0D47A1] transition-colors cursor-pointer"
-            >
-              <span>
-                {showAllDesktopJobs && !hasAnyFilter
-                  ? "Thu gọn"
-                  : "Xem tất cả"}
-              </span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-3">
+              <div
+                role="group"
+                aria-label="Sắp xếp việc làm"
+                className="inline-flex items-center bg-[#F8FAFC] border border-[#E2E8F0] rounded-full p-1"
+              >
+                <button
+                  type="button"
+                  onClick={() => setSortBy("newest")}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer ${
+                    sortBy === "newest"
+                      ? "bg-[#0D47A1] text-white"
+                      : "text-slate-600 hover:text-[#0D47A1]"
+                  }`}
+                >
+                  Mới nhất
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSortBy("expiring")}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer ${
+                    sortBy === "expiring"
+                      ? "bg-[#F58220] text-white"
+                      : "text-slate-600 hover:text-[#EA580C]"
+                  }`}
+                >
+                  Sắp hết hạn
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (hasAnyFilter) {
+                    resetAllFilters();
+                  }
+                  setShowAllDesktopJobs((prev) => !prev || hasAnyFilter);
+                }}
+                className="inline-flex items-center gap-1 text-sm font-semibold text-[#1565C0] hover:text-[#0D47A1] transition-colors cursor-pointer"
+              >
+                <span>
+                  {showAllDesktopJobs && !hasAnyFilter
+                    ? "Thu gọn"
+                    : "Xem tất cả"}
+                </span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

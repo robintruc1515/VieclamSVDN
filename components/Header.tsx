@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -15,12 +15,14 @@ import { useStudentApp } from "@/components/StudentAppProvider";
 
 const NAV_ITEMS = [
   { label: "TRANG CHỦ", href: "/", hasDropdown: false },
+  { label: "BẢN TIN", href: "/ban-tin", hasDropdown: false },
   { label: "VIỆC LÀM", href: "/#viec-lam-moi", hasDropdown: true },
-  { label: "DOANH NGHIỆP", href: "/#doanh-nghiep", hasDropdown: false },
-  { label: "CẨM NANG", href: "/#cam-nang", hasDropdown: true },
-  { label: "GIỚI THIỆU", href: "/#ve-chung-toi", hasDropdown: false },
+  { label: "BÁO GIÁ", href: "/bao-gia", hasDropdown: false },
+  { label: "CẨM NANG", href: "/#cam-nang", hasDropdown: false },
   { label: "LIÊN HỆ", href: "/#lien-he", hasDropdown: false },
 ];
+
+const TOP_BANNER_STORAGE_KEY = "svdn_top_banner_closed";
 
 function StudentBriefcaseLogo({ compact = false }: { compact?: boolean }) {
   return (
@@ -70,6 +72,26 @@ export default function Header() {
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [loginSuccess, setLoginSuccess] = useState(false);
+  const [bannerDismissed, setBannerDismissed] = useState(false);
+
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem(TOP_BANNER_STORAGE_KEY) === "1") {
+        setBannerDismissed(true);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const handleDismissBanner = () => {
+    setBannerDismissed(true);
+    try {
+      sessionStorage.setItem(TOP_BANNER_STORAGE_KEY, "1");
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   const handleLoginSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -83,6 +105,33 @@ export default function Header() {
 
   return (
     <>
+      {/* ================= SLIM TOP ANNOUNCEMENT BAR ================= */}
+      {!bannerDismissed && (
+        <div
+          className={`${
+            isDetailPage ? "hidden md:block" : "block"
+          } bg-gradient-to-r from-[#0A3A82] via-[#0D47A1] to-[#1565C0] text-white border-b border-white/10`}
+        >
+          <div className="max-w-[1200px] mx-auto px-3 sm:px-5 py-1.5 flex items-center justify-between gap-2 text-[11.5px] sm:text-xs font-semibold">
+            <Link
+              href="/ban-tin"
+              className="flex-1 text-center truncate hover:underline underline-offset-2 py-0.5"
+            >
+              🔥 Tổng hợp việc làm sinh viên mới nhất hôm nay —{" "}
+              <span className="text-[#FDBA74] font-extrabold">Xem ngay →</span>
+            </Link>
+            <button
+              type="button"
+              onClick={handleDismissBanner}
+              aria-label="Đóng thông báo"
+              className="w-7 h-7 min-w-[28px] min-h-[28px] rounded-full hover:bg-white/15 flex items-center justify-center text-white/85 hover:text-white shrink-0 transition-colors cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* ================= MOBILE MINIMALIST HEADER (56px, < md) ================= */}
       {!isDetailPage && (
         <header className="md:hidden sticky top-0 z-40 h-14 bg-white/90 backdrop-blur-md border-b border-[#E2E8F0]">
@@ -138,7 +187,11 @@ export default function Header() {
             className="hidden lg:flex items-center gap-3.5 xl:gap-6 shrink-0"
           >
             {NAV_ITEMS.map((item) => {
-              const isActive = item.href === "/" && pathname === "/";
+              const isActive =
+                item.href === "/"
+                  ? pathname === "/"
+                  : !item.href.startsWith("/#") &&
+                    pathname.startsWith(item.href);
               return (
                 <Link
                   key={item.label}
