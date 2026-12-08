@@ -1,0 +1,1258 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  BadgeCheck,
+  Check,
+  CheckCircle2,
+  ClipboardCopy,
+  Clock,
+  ExternalLink,
+  Flame,
+  GraduationCap,
+  LogOut,
+  Mail,
+  MapPin,
+  MessageCircle,
+  Pencil,
+  Phone,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  Trash2,
+  Users,
+  X,
+  XCircle,
+} from "lucide-react";
+import {
+  DISTRICTS,
+  POST_JOB_UNIVERSITIES,
+  type District,
+  type UniversityOption,
+} from "@/data/mockJobs";
+import { formatPostedAt, type DbJobRow } from "@/lib/format";
+import {
+  buildApplicantsSummaryText,
+  buildFacebookPostText,
+  type AdminApplicationRow,
+} from "@/lib/admin";
+import { createClient } from "@/lib/supabase/client";
+
+type JobStatusTab = "pending" | "approved" | "closed";
+
+interface AdminDashboardProps {
+  initialJobs: DbJobRow[];
+  initialApplications: AdminApplicationRow[];
+  initialSubscribersCount: number;
+  adminEmail: string;
+}
+
+interface QuickEditFormState {
+  title: string;
+  company_name: string;
+  salary_text: string;
+  zalo_phone: string;
+  district: District;
+  near_university: UniversityOption;
+  address: string;
+  description: string;
+  requirements: string;
+}
+
+function normalizeVietnamese(str: string): string {
+  return str
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .trim();
+}
+
+async function copyToClipboard(text: string): Promise<boolean> {
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fallback below when clipboard permission is restricted
+    }
+  }
+
+  try {
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.setAttribute("readonly", "");
+    textarea.style.position = "fixed";
+    textarea.style.left = "-9999px";
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+export default function AdminDashboard({
+  initialJobs,
+  initialApplications,
+  initialSubscribersCount,
+  adminEmail,
+}: AdminDashboardProps) {
+  const router = useRouter();
+  const [jobs, setJobs] = useState<DbJobRow[]>(initialJobs);
+  const [applications] = useState<AdminApplicationRow[]>(initialApplications);
+  const [subscribersCount] = useState<number>(initialSubscribersCount);
+
+  useEffect(() => {
+    setJobs(initialJobs);
+  }, [initialJobs]);
+
+  const [activeTab, setActiveTab] = useState<JobStatusTab>("pending");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [busyJobId, setBusyJobId] = useState<string | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isSigningOut, setIsSigningOut] = useState(false);
+
+  // Toast feedback
+  const [toast, setToast] = useState<{
+    message: string;
+    type: "success" | "error";
+  } | null>(null);
+
+  // Modals state
+  const [editingJob, setEditingJob] = useState<DbJobRow | null>(null);
+  const [editForm, setEditForm] = useState<QuickEditFormState | null>(null);
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+
+  const [applicantsModalJob, setApplicantsModalJob] = useState<DbJobRow | null>(
+    null
+  );
+  const [deletingJob, setDeletingJob] = useState<DbJobRow | null>(null);
+
+  const showToast = (
+    message: string,
+    type: "success" | "error" = "success"
+  ) => {
+    setToast({ message, type });
+  };
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 3000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  // Derived stats & maps
+  const pendingCount = useMemo(
+    () => jobs.filter((j) => j.status === "pending").length,
+    [jobs]
+  );
+  const approvedCount = useMemo(
+    () => jobs.filter((j) => j.status === "approved").length,
+    [jobs]
+  );
+  const closedCount = useMemo(
+    () => jobs.filter((j) => j.status === "closed").length,
+    [jobs]
+  );
+
+  const applicationsByJob = useMemo(() => {
+    const map = new Map<string, AdminApplicationRow[]>();
+    for (const app of applications) {
+      const list = map.get(app.job_id) ?? [];
+      list.push(app);
+      map.set(app.job_id, list);
+    }
+    return map;
+  }, [applications]);
+
+  const filteredJobs = useMemo(() => {
+    const q = normalizeVietnamese(searchQuery);
+    return jobs.filter((job) => {
+      if (job.status !== activeTab) return false;
+      if (!q) return true;
+      const haystack = normalizeVietnamese(
+        `${job.title} ${job.company_name} ${job.district} ${job.zalo_phone} ${job.near_university}`
+      );
+      return haystack.includes(q);
+    });
+  }, [jobs, activeTab, searchQuery]);
+
+  const handleRefresh = () => {
+    setIsRefreshing(true);
+    router.refresh();
+    setTimeout(() => setIsRefreshing(false), 500);
+  };
+
+  const handleSignOut = async () => {
+    setIsSigningOut(true);
+    try {
+      const supabase = createClient();
+      await supabase.auth.signOut();
+      router.push("/admin/login");
+      router.refresh();
+    } catch {
+      showToast("Không thể đăng xuất lúc này.", "error");
+      setIsSigningOut(false);
+    }
+  };
+
+  const handleUpdateStatus = async (
+    job: DbJobRow,
+    nextStatus: DbJobRow["status"]
+  ) => {
+    setBusyJobId(job.id);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase
+        .from("jobs")
+        .update({ status: nextStatus })
+        .eq("id", job.id);
+
+      if (error) {
+        showToast(`Lỗi cập nhật: ${error.message}`, "error");
+        return;
+      }
+
+      setJobs((prev) =>
+        prev.map((item) =>
+          item.id === job.id ? { ...item, status: nextStatus } : item
+        )
+      );
+
+      if (nextStatus === "approved") {
+        showToast("Đã duyệt tin! Tin đã hiển thị trên trang chủ.");
+      } else if (nextStatus === "closed") {
+        showToast("Đã chuyển tin sang trạng thái Đã đóng.");
+      } else {
+        showToast("Đã cập nhật trạng thái tin.");
+      }
+    } catch {
+      showToast("Lỗi kết nối khi cập nhật trạng thái.", "error");
+    } finally {
+      setBusyJobId(null);
+    }
+  };
+
+  const handleToggleFlag = async (
+    job: DbJobRow,
+    field: "is_verified" | "is_vip"
+  ) => {
+    const nextValue = !job[field];
+    setBusyJobId(job.id);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase
+        .from("jobs")
+        .update({ [field]: nextValue })
+        .eq("id", job.id);
+
+      if (error) {
+        showToast(`Lỗi cập nhật: ${error.message}`, "error");
+        return;
+      }
+
+      setJobs((prev) =>
+        prev.map((item) =>
+          item.id === job.id ? { ...item, [field]: nextValue } : item
+        )
+      );
+
+      if (field === "is_verified") {
+        showToast(
+          nextValue
+            ? "Đã gắn tích xanh Đã xác thực."
+            : "Đã tắt huy hiệu Đã xác thực."
+        );
+      } else {
+        showToast(
+          nextValue
+            ? "Đã ghim VIP lên đầu trang chủ!"
+            : "Đã bỏ ghim VIP của tin."
+        );
+      }
+    } catch {
+      showToast("Lỗi kết nối khi cập nhật.", "error");
+    } finally {
+      setBusyJobId(null);
+    }
+  };
+
+  const openQuickEdit = (job: DbJobRow) => {
+    setEditingJob(job);
+    setEditForm({
+      title: job.title,
+      company_name: job.company_name,
+      salary_text: job.salary_text,
+      zalo_phone: job.zalo_phone,
+      district: (job.district as District) || "Hải Châu",
+      near_university: (job.near_university as UniversityOption) || "Khác",
+      address: job.address,
+      description: job.description,
+      requirements: job.requirements ?? "",
+    });
+  };
+
+  const handleSaveQuickEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingJob || !editForm) return;
+
+    setIsSavingEdit(true);
+    try {
+      const supabase = createClient();
+      const payload = {
+        title: editForm.title.trim(),
+        company_name: editForm.company_name.trim(),
+        salary_text: editForm.salary_text.trim(),
+        zalo_phone: editForm.zalo_phone.replace(/\s+/g, ""),
+        district: editForm.district,
+        near_university: editForm.near_university,
+        address: editForm.address.trim(),
+        description: editForm.description.trim(),
+        requirements: editForm.requirements.trim(),
+      };
+
+      const { error } = await supabase
+        .from("jobs")
+        .update(payload)
+        .eq("id", editingJob.id);
+
+      if (error) {
+        showToast(`Không thể lưu chỉnh sửa: ${error.message}`, "error");
+        return;
+      }
+
+      setJobs((prev) =>
+        prev.map((item) =>
+          item.id === editingJob.id ? { ...item, ...payload } : item
+        )
+      );
+      setEditingJob(null);
+      setEditForm(null);
+      showToast("Đã lưu thông tin chỉnh sửa!");
+    } catch {
+      showToast("Lỗi kết nối khi lưu chỉnh sửa.", "error");
+    } finally {
+      setIsSavingEdit(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deletingJob) return;
+    const target = deletingJob;
+    setBusyJobId(target.id);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase
+        .from("jobs")
+        .delete()
+        .eq("id", target.id);
+
+      if (error) {
+        showToast(`Không thể xóa tin: ${error.message}`, "error");
+        return;
+      }
+
+      setJobs((prev) => prev.filter((item) => item.id !== target.id));
+      setDeletingJob(null);
+      showToast("Đã xóa tin tuyển dụng khỏi hệ thống.");
+    } catch {
+      showToast("Lỗi kết nối khi xóa tin.", "error");
+    } finally {
+      setBusyJobId(null);
+    }
+  };
+
+  const handleCopyFacebookPost = async (job: DbJobRow) => {
+    const origin =
+      typeof window !== "undefined" ? window.location.origin : "";
+    const text = buildFacebookPostText(job, origin);
+    const copied = await copyToClipboard(text);
+    if (copied) {
+      showToast("Đã copy mẫu bài Facebook!");
+    } else {
+      showToast("Trình duyệt chặn copy tự động. Vui lòng thử lại.", "error");
+    }
+  };
+
+  const handleCopyApplicants = async (
+    job: DbJobRow,
+    list: AdminApplicationRow[]
+  ) => {
+    if (list.length === 0) return;
+    const text = buildApplicantsSummaryText(job, list);
+    const copied = await copyToClipboard(text);
+    if (copied) {
+      showToast(`Đã copy danh sách ${list.length} ứng viên gửi chủ quán!`);
+    } else {
+      showToast("Không thể copy danh sách.", "error");
+    }
+  };
+
+  const activeModalApplicants = applicantsModalJob
+    ? applicationsByJob.get(applicantsModalJob.id) ?? []
+    : [];
+
+  return (
+    <div className="min-h-screen bg-[#F8FAFC] pb-12">
+      {/* ================= ADMIN STICKY TOP BAR ================= */}
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#E2E8F0]">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-[#0D47A1] text-white flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
+                Quản trị Việc làm SV Đà Nẵng
+              </p>
+              <p className="text-[11px] text-slate-500 truncate">
+                {adminEmail}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <Link
+              href="/"
+              target="_blank"
+              className="hidden sm:inline-flex min-h-[44px] px-3.5 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs items-center gap-1.5 transition-colors"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Xem trang chủ</span>
+            </Link>
+
+            <button
+              type="button"
+              onClick={handleRefresh}
+              aria-label="Làm mới dữ liệu"
+              className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <RefreshCw
+                className={`w-4 h-4 ${isRefreshing ? "animate-spin" : ""}`}
+              />
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSignOut}
+              disabled={isSigningOut}
+              className="min-h-[44px] px-3.5 sm:px-4 rounded-xl bg-slate-100 hover:bg-red-50 hover:text-red-700 text-slate-800 font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <LogOut className="w-4 h-4 shrink-0" />
+              <span>{isSigningOut ? "Đang thoát..." : "Đăng xuất"}</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* ================= TOAST NOTIFICATION ================= */}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-4 left-4 sm:left-auto sm:w-auto z-50 flex justify-center sm:justify-end pointer-events-none"
+        >
+          <div
+            className={`pointer-events-auto inline-flex items-center gap-2 px-4 py-3 rounded-2xl shadow-lg text-xs sm:text-sm font-bold text-white ${
+              toast.type === "error" ? "bg-red-600" : "bg-slate-900"
+            }`}
+          >
+            {toast.type === "error" ? (
+              <XCircle className="w-4 h-4 shrink-0" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 text-[#4ADE80] shrink-0" />
+            )}
+            <span>{toast.message}</span>
+          </div>
+        </div>
+      )}
+
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-5 space-y-5">
+        {/* ================= 4 QUICK STAT CARDS ================= */}
+        <section
+          aria-label="Thống kê nhanh"
+          className="grid grid-cols-2 lg:grid-cols-4 gap-3"
+        >
+          {/* 1. Chờ duyệt (Nổi bật màu cam) */}
+          <button
+            type="button"
+            onClick={() => setActiveTab("pending")}
+            className={`text-left rounded-2xl p-4 border transition-all min-h-[92px] cursor-pointer ${
+              activeTab === "pending"
+                ? "bg-orange-50 border-[#F58220] ring-2 ring-orange-200"
+                : "bg-orange-50/70 border-orange-200/80 hover:border-[#F58220]"
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-[#EA580C]">
+                Tin chờ duyệt
+              </span>
+              <Clock className="w-4 h-4 text-[#F58220]" />
+            </div>
+            <p className="text-2xl sm:text-3xl font-black text-[#EA580C] mt-1.5">
+              {pendingCount}
+            </p>
+          </button>
+
+          {/* 2. Đang hiển thị */}
+          <button
+            type="button"
+            onClick={() => setActiveTab("approved")}
+            className={`text-left rounded-2xl p-4 border transition-all min-h-[92px] cursor-pointer ${
+              activeTab === "approved"
+                ? "bg-white border-[#0D47A1] ring-2 ring-blue-100"
+                : "bg-white border-[#E2E8F0] hover:border-[#0D47A1]/50"
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-600">
+                Tin đang hiển thị
+              </span>
+              <CheckCircle2 className="w-4 h-4 text-[#16A34A]" />
+            </div>
+            <p className="text-2xl sm:text-3xl font-black text-[#0D47A1] mt-1.5">
+              {approvedCount}
+            </p>
+          </button>
+
+          {/* 3. Tổng đơn ứng tuyển */}
+          <div className="bg-white rounded-2xl p-4 border border-[#E2E8F0] min-h-[92px]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-600">
+                Đơn ứng tuyển
+              </span>
+              <Users className="w-4 h-4 text-[#0D47A1]" />
+            </div>
+            <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-1.5">
+              {applications.length}
+            </p>
+          </div>
+
+          {/* 4. Tổng email đăng ký nhận tin */}
+          <div className="bg-white rounded-2xl p-4 border border-[#E2E8F0] min-h-[92px]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-600">
+                Email nhận tin
+              </span>
+              <Mail className="w-4 h-4 text-[#1565C0]" />
+            </div>
+            <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-1.5">
+              {subscribersCount}
+            </p>
+          </div>
+        </section>
+
+        {/* ================= SEARCH & 3 STATUS TABS ================= */}
+        <section className="bg-white rounded-2xl border border-[#E2E8F0] p-3.5 sm:p-4 space-y-3">
+          {/* Quick Search */}
+          <div className="relative">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tìm theo tên quán, tiêu đề, quận hoặc SĐT Zalo..."
+              aria-label="Tìm kiếm tin tuyển dụng trong Admin"
+              className="w-full min-h-[46px] pl-10 pr-10 py-2.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] focus:bg-white focus:border-[#0D47A1] outline-none text-sm"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="Xóa từ khóa tìm kiếm"
+                className="w-11 h-11 min-w-[44px] min-h-[44px] absolute right-0 top-1/2 -translate-y-1/2 flex items-center justify-center text-slate-400"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          {/* 3 Status Filter Tabs */}
+          <div className="grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab("pending")}
+              className={`min-h-[44px] px-2.5 py-2 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                activeTab === "pending"
+                  ? "bg-[#F58220] text-white"
+                  : "bg-[#F8FAFC] text-slate-700 hover:bg-slate-100 border border-[#E2E8F0]"
+              }`}
+            >
+              <span>Chờ duyệt</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[11px] leading-none ${
+                  activeTab === "pending"
+                    ? "bg-white/25 text-white"
+                    : "bg-orange-100 text-[#EA580C]"
+                }`}
+              >
+                {pendingCount}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("approved")}
+              className={`min-h-[44px] px-2.5 py-2 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                activeTab === "approved"
+                  ? "bg-[#0D47A1] text-white"
+                  : "bg-[#F8FAFC] text-slate-700 hover:bg-slate-100 border border-[#E2E8F0]"
+              }`}
+            >
+              <span>Đang hiển thị</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[11px] leading-none ${
+                  activeTab === "approved"
+                    ? "bg-white/25 text-white"
+                    : "bg-blue-100 text-[#0D47A1]"
+                }`}
+              >
+                {approvedCount}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("closed")}
+              className={`min-h-[44px] px-2.5 py-2 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                activeTab === "closed"
+                  ? "bg-slate-800 text-white"
+                  : "bg-[#F8FAFC] text-slate-700 hover:bg-slate-100 border border-[#E2E8F0]"
+              }`}
+            >
+              <span className="truncate">Đã đóng</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[11px] leading-none ${
+                  activeTab === "closed"
+                    ? "bg-white/20 text-white"
+                    : "bg-slate-200 text-slate-700"
+                }`}
+              >
+                {closedCount}
+              </span>
+            </button>
+          </div>
+        </section>
+
+        {/* ================= JOBS MANAGEMENT LIST ================= */}
+        <section aria-label="Danh sách tin tuyển dụng quản trị" className="space-y-3.5">
+          {filteredJobs.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-[#E2E8F0] p-10 text-center">
+              <p className="text-sm sm:text-base font-bold text-slate-800">
+                {searchQuery
+                  ? "Không có tin nào khớp với từ khóa tìm kiếm"
+                  : activeTab === "pending"
+                  ? "Tuyệt vời! Hiện không còn tin nào đang chờ duyệt."
+                  : activeTab === "approved"
+                  ? "Chưa có tin nào đang hiển thị."
+                  : "Chưa có tin nào đã đóng / hết hạn."}
+              </p>
+            </div>
+          ) : (
+            filteredJobs.map((job) => {
+              const jobApplicants = applicationsByJob.get(job.id) ?? [];
+              const isBusy = busyJobId === job.id;
+
+              return (
+                <article
+                  key={job.id}
+                  className="bg-white rounded-2xl border border-[#E2E8F0] p-4 sm:p-5 space-y-3.5"
+                >
+                  {/* Top Info Row */}
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+                        <span
+                          className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
+                            job.status === "pending"
+                              ? "bg-orange-50 text-[#EA580C] border border-orange-200"
+                              : job.status === "approved"
+                              ? "bg-green-50 text-[#16A34A] border border-green-200"
+                              : "bg-slate-100 text-slate-600 border border-slate-200"
+                          }`}
+                        >
+                          {job.status === "pending"
+                            ? "Chờ duyệt"
+                            : job.status === "approved"
+                            ? "Đang hiển thị"
+                            : "Đã đóng"}
+                        </span>
+
+                        <span className="text-[11px] font-semibold bg-[#EFF6FF] text-[#0D47A1] px-2.5 py-0.5 rounded-full">
+                          {job.category}
+                        </span>
+
+                        {job.is_vip && (
+                          <span className="inline-flex items-center gap-0.5 text-[11px] font-bold bg-[#F58220] text-white px-2 py-0.5 rounded-full">
+                            <Flame className="w-3 h-3 fill-current" />
+                            VIP
+                          </span>
+                        )}
+
+                        {job.is_verified && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#16A34A] bg-green-50 px-2 py-0.5 rounded-full">
+                            <BadgeCheck className="w-3 h-3" />
+                            Đã xác thực
+                          </span>
+                        )}
+                      </div>
+
+                      <h2 className="text-base sm:text-lg font-extrabold text-slate-900 leading-snug">
+                        {job.title}
+                      </h2>
+
+                      <p className="text-sm font-bold text-[#1565C0] mt-0.5">
+                        {job.company_name}
+                      </p>
+                    </div>
+
+                    <div className="text-left sm:text-right shrink-0">
+                      <p className="text-sm sm:text-base font-extrabold text-[#F58220]">
+                        {job.salary_text}
+                      </p>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        {formatPostedAt(job.created_at)}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Detail Meta Strip */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0]/80 text-xs text-slate-600">
+                    <p className="flex items-start gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-[#0D47A1] shrink-0 mt-0.5" />
+                      <span>
+                        <strong className="text-slate-800">{job.district}</strong>{" "}
+                        • {job.address}
+                      </span>
+                    </p>
+                    <p className="flex items-start gap-1.5">
+                      <GraduationCap className="w-3.5 h-3.5 text-[#0D47A1] shrink-0 mt-0.5" />
+                      <span>
+                        {job.near_university === "Khác"
+                          ? "Khu vực khác"
+                          : `Gần ${job.near_university}`}{" "}
+                        • Ca:{" "}
+                        {job.shifts && job.shifts.length > 0
+                          ? job.shifts.join(", ")
+                          : "Linh hoạt"}
+                      </span>
+                    </p>
+                    <p className="flex items-center gap-1.5 sm:col-span-2">
+                      <Phone className="w-3.5 h-3.5 text-[#0D47A1] shrink-0" />
+                      <span>
+                        Zalo liên hệ:{" "}
+                        <a
+                          href={`https://zalo.me/${job.zalo_phone}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-bold text-[#0D47A1] hover:underline"
+                        >
+                          {job.zalo_phone}
+                        </a>
+                      </span>
+                    </p>
+                  </div>
+
+                  {/* Verified & VIP Switches */}
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={job.is_verified}
+                      disabled={isBusy}
+                      onClick={() => handleToggleFlag(job, "is_verified")}
+                      className={`min-h-[44px] px-3.5 rounded-xl border inline-flex items-center gap-2.5 text-xs font-bold transition-colors cursor-pointer ${
+                        job.is_verified
+                          ? "bg-green-50 border-[#16A34A] text-[#16A34A]"
+                          : "bg-white border-[#E2E8F0] text-slate-600 hover:bg-slate-50"
+                      }`}
+                    >
+                      <span
+                        className={`w-9 h-5 rounded-full relative transition-colors ${
+                          job.is_verified ? "bg-[#16A34A]" : "bg-slate-300"
+                        }`}
+                      >
+                        <span
+                          className={`absolute top-0.5 w-4 h-4 rounded-full bg-white transition-transform ${
+                            job.is_verified ? "left-4" : "left-0.5"
+                          }`}
+                        />
+                      </span>
+                      <span>Đã xác thực</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={job.is_vip}
+                      disabled={isBusy}
+                      onClick={() => handleToggleFlag(job, "is_vip")}
+                      className={`min-h-[44px] px-3.5 rounded-xl border inline-flex items-center gap-2.5 text-xs font-bold transition-colors cursor-pointer ${
+                        job.is_vip
+                          ? "bg-orange-50 border-[#F58220] text-[#EA580C]"
+                          : "bg-white border-[#E2E8F0] text-slate-600 hover:bg-slate-50"
+                      }`}
+                    >
+                      <span
+                        className={`w-9 h-5 rounded-full relative transition-colors ${
+                          job.is_vip ? "bg-[#F58220]" : "bg-slate-300"
+                        }`}
+                      >
+                        <span
+                          className={`absolute top-0.5 w-4 h-4 rounded-full bg-white transition-transform ${
+                            job.is_vip ? "left-4" : "left-0.5"
+                          }`}
+                        />
+                      </span>
+                      <span>Ghim VIP</span>
+                    </button>
+                  </div>
+
+                  {/* 1-Tap Action Buttons */}
+                  <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2">
+                    {/* Duyệt tin / Đóng tin */}
+                    {job.status !== "approved" && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleUpdateStatus(job, "approved")}
+                        className="min-h-[44px] px-4 rounded-xl bg-[#16A34A] hover:bg-green-700 disabled:opacity-60 text-white font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <Check className="w-4 h-4" />
+                        <span>Duyệt tin</span>
+                      </button>
+                    )}
+
+                    {job.status === "approved" && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleUpdateStatus(job, "closed")}
+                        className="min-h-[44px] px-4 rounded-xl bg-slate-700 hover:bg-slate-800 disabled:opacity-60 text-white font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <XCircle className="w-4 h-4" />
+                        <span>Đóng tin</span>
+                      </button>
+                    )}
+
+                    {/* Copy bài đăng Group FB (Nổi bật) */}
+                    <button
+                      type="button"
+                      onClick={() => handleCopyFacebookPost(job)}
+                      className="min-h-[44px] px-4 rounded-xl bg-[#0D47A1] hover:bg-[#0A3A82] text-white font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <ClipboardCopy className="w-4 h-4" />
+                      <span>Copy bài đăng Group FB</span>
+                    </button>
+
+                    {/* Xem ứng viên */}
+                    <button
+                      type="button"
+                      onClick={() => setApplicantsModalJob(job)}
+                      className="min-h-[44px] px-3.5 rounded-xl border border-[#0D47A1]/35 bg-[#EFF6FF] hover:bg-blue-100 text-[#0D47A1] font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Users className="w-4 h-4" />
+                      <span>Xem ứng viên ({jobApplicants.length})</span>
+                    </button>
+
+                    {/* Sửa nhanh */}
+                    <button
+                      type="button"
+                      onClick={() => openQuickEdit(job)}
+                      className="min-h-[44px] px-3.5 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      <span>Sửa nhanh</span>
+                    </button>
+
+                    {/* Xóa tin */}
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => setDeletingJob(job)}
+                      className="min-h-[44px] px-3.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 transition-colors cursor-pointer ml-auto"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      <span>Xóa tin</span>
+                    </button>
+                  </div>
+                </article>
+              );
+            })
+          )}
+        </section>
+      </div>
+
+      {/* ================= QUICK EDIT MODAL ================= */}
+      {editingJob && editForm && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-sm p-0 sm:p-4"
+          onClick={() => setEditingJob(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="quick-edit-title"
+        >
+          <div
+            className="w-full sm:max-w-xl bg-white rounded-t-3xl sm:rounded-2xl border border-[#E2E8F0] max-h-[92vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+              <h2
+                id="quick-edit-title"
+                className="text-base sm:text-lg font-extrabold text-[#0D47A1]"
+              >
+                Sửa nhanh tin tuyển dụng
+              </h2>
+              <button
+                type="button"
+                onClick={() => setEditingJob(null)}
+                aria-label="Đóng"
+                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-slate-100 flex items-center justify-center text-slate-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveQuickEdit} className="p-5 space-y-3.5">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Tiêu đề công việc
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editForm.title}
+                  onChange={(e) =>
+                    setEditForm({ ...editForm, title: e.target.value })
+                  }
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] text-sm outline-none focus:border-[#0D47A1]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Tên quán / Công ty
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={editForm.company_name}
+                    onChange={(e) =>
+                      setEditForm({ ...editForm, company_name: e.target.value })
+                    }
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] text-sm outline-none focus:border-[#0D47A1]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Mức lương
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={editForm.salary_text}
+                    onChange={(e) =>
+                      setEditForm({ ...editForm, salary_text: e.target.value })
+                    }
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] text-sm outline-none focus:border-[#0D47A1]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    SĐT Zalo
+                  </label>
+                  <input
+                    type="tel"
+                    required
+                    value={editForm.zalo_phone}
+                    onChange={(e) =>
+                      setEditForm({ ...editForm, zalo_phone: e.target.value })
+                    }
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] text-sm outline-none focus:border-[#0D47A1]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Quận
+                  </label>
+                  <select
+                    value={editForm.district}
+                    onChange={(e) =>
+                      setEditForm({
+                        ...editForm,
+                        district: e.target.value as District,
+                      })
+                    }
+                    className="w-full min-h-[44px] px-3 py-2.5 rounded-xl border border-[#E2E8F0] text-sm bg-white outline-none focus:border-[#0D47A1]"
+                  >
+                    {DISTRICTS.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Trường gần nhất
+                  </label>
+                  <select
+                    value={editForm.near_university}
+                    onChange={(e) =>
+                      setEditForm({
+                        ...editForm,
+                        near_university: e.target.value as UniversityOption,
+                      })
+                    }
+                    className="w-full min-h-[44px] px-3 py-2.5 rounded-xl border border-[#E2E8F0] text-sm bg-white outline-none focus:border-[#0D47A1]"
+                  >
+                    {POST_JOB_UNIVERSITIES.map((uni) => (
+                      <option key={uni} value={uni}>
+                        {uni}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Địa chỉ chi tiết
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editForm.address}
+                  onChange={(e) =>
+                    setEditForm({ ...editForm, address: e.target.value })
+                  }
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] text-sm outline-none focus:border-[#0D47A1]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Mô tả công việc
+                </label>
+                <textarea
+                  rows={4}
+                  required
+                  value={editForm.description}
+                  onChange={(e) =>
+                    setEditForm({ ...editForm, description: e.target.value })
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] text-sm outline-none focus:border-[#0D47A1]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Yêu cầu ứng viên
+                </label>
+                <textarea
+                  rows={2}
+                  value={editForm.requirements}
+                  onChange={(e) =>
+                    setEditForm({ ...editForm, requirements: e.target.value })
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] text-sm outline-none focus:border-[#0D47A1]"
+                />
+              </div>
+
+              <div className="pt-2 flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setEditingJob(null)}
+                  className="flex-1 min-h-[48px] rounded-xl bg-slate-100 text-slate-700 font-bold text-sm"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingEdit}
+                  className="flex-1 min-h-[48px] rounded-xl bg-[#0D47A1] hover:bg-[#0A3A82] disabled:opacity-60 text-white font-bold text-sm"
+                >
+                  {isSavingEdit ? "Đang lưu..." : "Lưu thay đổi"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ================= APPLICANTS DRAWER / MODAL ================= */}
+      {applicantsModalJob && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-sm p-0 sm:p-4"
+          onClick={() => setApplicantsModalJob(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="applicants-modal-title"
+        >
+          <div
+            className="w-full sm:max-w-xl bg-white rounded-t-3xl sm:rounded-2xl border border-[#E2E8F0] max-h-[88vh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-slate-100">
+              <div className="min-w-0">
+                <h2
+                  id="applicants-modal-title"
+                  className="text-base sm:text-lg font-extrabold text-slate-900"
+                >
+                  Ứng viên đã nộp ({activeModalApplicants.length})
+                </h2>
+                <p className="text-xs text-slate-500 truncate mt-0.5">
+                  {applicantsModalJob.title} • {applicantsModalJob.company_name}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setApplicantsModalJob(null)}
+                aria-label="Đóng"
+                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-slate-100 flex items-center justify-center text-slate-600 shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 overflow-y-auto space-y-3 flex-1">
+              {activeModalApplicants.length === 0 ? (
+                <div className="py-10 text-center">
+                  <Users className="w-10 h-10 text-slate-300 mx-auto mb-2.5" />
+                  <p className="text-sm font-bold text-slate-700">
+                    Chưa có sinh viên nào ứng tuyển tin này
+                  </p>
+                </div>
+              ) : (
+                activeModalApplicants.map((app) => (
+                  <div
+                    key={app.id}
+                    className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 space-y-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-extrabold text-slate-900">
+                          {app.student_name}
+                        </p>
+                        <p className="text-xs font-semibold text-[#0D47A1] mt-0.5">
+                          {app.university}
+                        </p>
+                      </div>
+                      <span className="text-[11px] text-slate-400 shrink-0">
+                        {formatPostedAt(app.created_at)}
+                      </span>
+                    </div>
+
+                    <p className="text-xs text-slate-600">
+                      <strong className="text-slate-800">Ca rảnh:</strong>{" "}
+                      {app.available_time}
+                    </p>
+                    <p className="text-xs text-slate-600">
+                      <strong className="text-slate-800">SĐT / Zalo:</strong>{" "}
+                      {app.student_phone}
+                    </p>
+
+                    <div className="pt-1 flex items-center gap-2">
+                      <a
+                        href={`tel:${app.student_phone.replace(/\s+/g, "")}`}
+                        className="flex-1 min-h-[44px] rounded-xl bg-white border border-[#E2E8F0] text-slate-800 font-bold text-xs inline-flex items-center justify-center gap-1.5"
+                      >
+                        <Phone className="w-3.5 h-3.5" />
+                        <span>Gọi điện</span>
+                      </a>
+                      <a
+                        href={`https://zalo.me/${app.student_phone.replace(/\s+/g, "")}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 min-h-[44px] rounded-xl bg-[#0D47A1] text-white font-bold text-xs inline-flex items-center justify-center gap-1.5"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>Nhắn Zalo</span>
+                      </a>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {activeModalApplicants.length > 0 && (
+              <div className="p-4 border-t border-slate-100 bg-white">
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleCopyApplicants(
+                      applicantsModalJob,
+                      activeModalApplicants
+                    )
+                  }
+                  className="w-full min-h-[48px] rounded-xl bg-[#F58220] hover:bg-[#EA580C] text-white font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <ClipboardCopy className="w-4 h-4" />
+                  <span>Copy danh sách gửi chủ quán</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ================= DELETE CONFIRMATION MODAL ================= */}
+      {deletingJob && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-sm p-4"
+          onClick={() => setDeletingJob(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-confirm-title"
+        >
+          <div
+            className="w-full max-w-sm bg-white rounded-2xl border border-[#E2E8F0] p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2
+              id="delete-confirm-title"
+              className="text-base font-extrabold text-slate-900"
+            >
+              Xác nhận xóa tin tuyển dụng?
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-600 mt-2 leading-relaxed">
+              Tin{" "}
+              <strong className="text-slate-900">{deletingJob.title}</strong> (
+              {deletingJob.company_name}) và các đơn ứng tuyển liên quan sẽ bị xóa vĩnh viễn.
+            </p>
+
+            <div className="mt-5 grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setDeletingJob(null)}
+                className="min-h-[44px] rounded-xl bg-slate-100 text-slate-700 font-bold text-sm"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={busyJobId === deletingJob.id}
+                onClick={handleConfirmDelete}
+                className="min-h-[44px] rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white font-bold text-sm"
+              >
+                {busyJobId === deletingJob.id ? "Đang xóa..." : "Xóa vĩnh viễn"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
