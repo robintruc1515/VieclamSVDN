@@ -64,7 +64,10 @@ import {
   type AdminApplicationRow,
 } from "@/lib/admin";
 import { getSiteUrl } from "@/lib/site";
-import { parseFacebookJob } from "@/lib/parseFacebookJob";
+import {
+  parseFacebookJob,
+  type ParsedFacebookJob,
+} from "@/lib/parseFacebookJob";
 import ScreeningQuestionsPicker from "@/components/ScreeningQuestionsPicker";
 import { createClient } from "@/lib/supabase/client";
 
@@ -213,6 +216,8 @@ export default function AdminDashboard({
   const [fbRawText, setFbRawText] = useState("");
   const [parseWarnings, setParseWarnings] = useState<string[]>([]);
   const [parseNotice, setParseNotice] = useState("");
+  const [isParsingAi, setIsParsingAi] = useState(false);
+  const [parseEngineLabel, setParseEngineLabel] = useState("");
 
   const [editingJob, setEditingJob] = useState<DbJobRow | null>(null);
   const [editForm, setEditForm] = useState<QuickEditFormState | null>(null);
@@ -476,14 +481,11 @@ export default function AdminDashboard({
     }
   };
 
-  const handleParseFacebookPost = () => {
-    if (!fbRawText.trim()) {
-      showToast("Vui lòng dán nội dung bài Facebook cần tách trước.", "error");
-      return;
-    }
-
-    const parsed = parseFacebookJob(fbRawText);
-
+  const applyParsedResultToForm = (
+    parsed: ParsedFacebookJob,
+    engineLabel: string,
+    extraNotice?: string
+  ) => {
     setCreateForm((prev) => ({
       ...prev,
       title: parsed.title || prev.title,
@@ -500,10 +502,14 @@ export default function AdminDashboard({
     }));
 
     setParseWarnings(parsed.missing_fields);
+    setParseEngineLabel(engineLabel);
 
     const notes: string[] = [];
+    if (extraNotice) {
+      notes.push(extraNotice);
+    }
     if (parsed.is_remote) {
-      notes.push("Nhận diện việc làm Remote/Online (đã chọn mục Online)");
+      notes.push("Nhận diện việc làm Remote/Online");
     }
     if (parsed.detected_work_modes.length > 0) {
       notes.push(`Hình thức: ${parsed.detected_work_modes.join(", ")}`);
@@ -512,14 +518,82 @@ export default function AdminDashboard({
       notes.push(parsed.detected_university_note);
     }
     setParseNotice(notes.join(" • "));
+  };
 
-    showToast("Đã tách tin & điền tự động vào form bên dưới!");
+  const handleParseFacebookPostLocal = () => {
+    if (!fbRawText.trim()) {
+      showToast("Vui lòng dán nội dung bài Facebook cần tách trước.", "error");
+      return;
+    }
+
+    const parsed = parseFacebookJob(fbRawText);
+    applyParsedResultToForm(parsed, "⚡ Đã tách tức thì bằng bộ lọc cục bộ");
+    showToast("Đã tách tin tức thì & điền tự động vào form!");
+  };
+
+  const handleParseWithGeminiAi = async () => {
+    if (!fbRawText.trim()) {
+      showToast("Vui lòng dán nội dung bài Facebook cần tách trước.", "error");
+      return;
+    }
+
+    setIsParsingAi(true);
+    try {
+      const response = await fetch("/api/admin/parse-job", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rawText: fbRawText }),
+      });
+
+      const payload = (await response.json().catch(() => null)) as {
+        parsed?: ParsedFacebookJob;
+        engine?: "gemini" | "fallback";
+        fallbackNotice?: string;
+        error?: string;
+      } | null;
+
+      if (response.ok && payload?.parsed) {
+        const isGemini = payload.engine === "gemini";
+        applyParsedResultToForm(
+          payload.parsed,
+          isGemini
+            ? "✨ Đã tách chuẩn bằng Gemini AI"
+            : "⚡ Đã tách bằng bộ lọc cục bộ (fallback)",
+          payload.fallbackNotice
+        );
+        showToast(
+          isGemini
+            ? "Gemini AI đã tách tin & điền tự động vào form!"
+            : "Đã tự động chuyển sang bộ tách cục bộ & điền form!"
+        );
+        return;
+      }
+
+      const localParsed = parseFacebookJob(fbRawText);
+      applyParsedResultToForm(
+        localParsed,
+        "⚡ Đã tách bằng bộ lọc cục bộ (fallback)",
+        payload?.error || "Không gọi được Gemini AI, đã dùng bộ tách cục bộ."
+      );
+      showToast("Đã tách tin bằng bộ lọc dự phòng!");
+    } catch {
+      const localParsed = parseFacebookJob(fbRawText);
+      applyParsedResultToForm(
+        localParsed,
+        "⚡ Đã tách bằng bộ lọc cục bộ (fallback)",
+        "Lỗi mạng khi gọi Gemini AI, đã dùng bộ tách cục bộ."
+      );
+      showToast("Đã tách tin bằng bộ lọc dự phòng!");
+    } finally {
+      setIsParsingAi(false);
+    }
   };
 
   const handleClearCreateParser = () => {
     setFbRawText("");
     setParseWarnings([]);
     setParseNotice("");
+    setParseEngineLabel("");
     setCreateForm(DEFAULT_CREATE_FORM);
   };
 
@@ -716,6 +790,7 @@ export default function AdminDashboard({
                 setFbRawText("");
                 setParseWarnings([]);
                 setParseNotice("");
+                setParseEngineLabel("");
                 setIsCreateModalOpen(true);
               }}
               className="min-h-[44px] px-3 sm:px-3.5 rounded-xl bg-[#F58220] hover:bg-[#EA580C] text-white font-bold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer"
@@ -1726,7 +1801,7 @@ export default function AdminDashboard({
                     <span>⚡ Dán bài Facebook để tách tin tự động</span>
                   </p>
                   <span className="text-[10.5px] font-bold text-[#0D47A1] bg-white border border-blue-200 px-2 py-0.5 rounded-full shrink-0">
-                    Chạy tức thì
+                    Gemini AI + Dự phòng
                   </span>
                 </div>
 
@@ -1742,22 +1817,46 @@ export default function AdminDashboard({
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={handleParseFacebookPost}
-                    className="flex-1 sm:flex-none min-h-[40px] px-4 rounded-xl bg-[#0D47A1] hover:bg-[#0A3A82] active:scale-[0.98] text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                    disabled={isParsingAi}
+                    onClick={handleParseWithGeminiAi}
+                    className="flex-1 sm:flex-none min-h-[42px] px-4 rounded-xl bg-[#0D47A1] hover:bg-[#0A3A82] disabled:opacity-65 active:scale-[0.98] text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                   >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>Tách tin &amp; Điền form ngay</span>
+                    <Sparkles
+                      className={`w-3.5 h-3.5 ${isParsingAi ? "animate-spin" : ""}`}
+                    />
+                    <span>
+                      {isParsingAi
+                        ? "Gemini AI đang tách..."
+                        : "✨ Tách bằng Gemini AI"}
+                    </span>
                   </button>
 
                   <button
                     type="button"
+                    disabled={isParsingAi}
+                    onClick={handleParseFacebookPostLocal}
+                    className="min-h-[42px] px-3.5 rounded-xl border border-blue-200 bg-white hover:bg-blue-50 disabled:opacity-60 text-[#0D47A1] font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Zap className="w-3.5 h-3.5 text-[#F58220]" />
+                    <span>Tách nhanh cục bộ</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isParsingAi}
                     onClick={handleClearCreateParser}
-                    className="min-h-[40px] px-3.5 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    className="min-h-[42px] px-3.5 rounded-xl border border-[#E2E8F0] bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Eraser className="w-3.5 h-3.5" />
                     <span>Xóa trắng</span>
                   </button>
                 </div>
+
+                {parseEngineLabel && (
+                  <p className="text-[11px] font-extrabold text-[#16A34A] bg-green-50 border border-green-200 rounded-xl px-3 py-1.5">
+                    {parseEngineLabel}
+                  </p>
+                )}
 
                 {parseWarnings.length > 0 && (
                   <div className="flex items-start gap-2 rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-semibold text-amber-800">
