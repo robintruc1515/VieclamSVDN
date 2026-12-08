@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { isAdminUser } from "@/lib/auth";
+import { isAdminEmail } from "@/lib/auth";
 import type { DbJobRow } from "@/lib/jobs";
 import type { AdminApplicationRow, AdminJobReportRow } from "@/lib/admin";
 import AdminDashboard from "@/components/AdminDashboard";
@@ -13,8 +13,12 @@ export default async function AdminPage() {
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user || !isAdminUser(user)) {
+  if (!user) {
     redirect("/admin/login");
+  }
+
+  if (!isAdminEmail(user.email)) {
+    redirect("/");
   }
 
   const [jobsRes, applicationsRes, subscribersRes, reportsRes] =

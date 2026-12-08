@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { getSupabaseEnv } from "@/lib/supabase/env";
-import { isAdminUser } from "@/lib/auth";
+import { isAdminEmail } from "@/lib/auth";
 
 export async function proxy(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
@@ -38,13 +38,20 @@ export async function proxy(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   const pathname = request.nextUrl.pathname;
-  const isAdmin = isAdminUser(user);
+  const isAdmin = Boolean(user && isAdminEmail(user.email));
 
-  if (!isAdmin && pathname !== "/admin/login") {
+  if (!user && pathname !== "/admin/login") {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/admin/login";
     loginUrl.search = "";
     return NextResponse.redirect(loginUrl);
+  }
+
+  if (user && !isAdmin && pathname !== "/admin/login") {
+    const homeUrl = request.nextUrl.clone();
+    homeUrl.pathname = "/";
+    homeUrl.search = "";
+    return NextResponse.redirect(homeUrl);
   }
 
   if (isAdmin && pathname === "/admin/login") {

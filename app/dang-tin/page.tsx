@@ -30,7 +30,12 @@ import {
   type ShiftType,
   type JobCategory,
 } from "@/data/mockJobs";
-import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import { isSupabaseConfigured } from "@/lib/supabase/client";
+import {
+  buildSubmissionFingerprint,
+  checkClientRateLimit,
+  recordClientSubmission,
+} from "@/lib/antiSpam";
 import {
   formatDeadlineDate,
   getDefaultDeadlineDateString,
@@ -56,6 +61,7 @@ export default function PostJobPage() {
   const [description, setDescription] = useState("");
   const [requirements, setRequirements] = useState("");
   const [screeningQuestions, setScreeningQuestions] = useState<string[]>([]);
+  const [honeypot, setHoneypot] = useState("");
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
@@ -106,57 +112,66 @@ export default function PostJobPage() {
       return;
     }
 
+    const fingerprint = buildSubmissionFingerprint([
+      companyName,
+      jobTitle,
+      cleanPhone,
+    ]);
+    const rate = checkClientRateLimit("job", fingerprint);
+    if (!rate.allowed) {
+      setError(
+        rate.isDuplicate
+          ? `Tin tuyển dụng này vừa được gửi trước đó. Vui lòng đợi ${rate.retryAfterSeconds} giây.`
+          : `Bạn vừa gửi một tin khác. Vui lòng đợi ${rate.retryAfterSeconds} giây rồi thử lại.`
+      );
+      return;
+    }
+
     setError("");
     setIsSubmitting(true);
 
     try {
-      const supabase = createClient();
-      const basePayload = {
-        title: jobTitle.trim(),
-        company_name: companyName.trim(),
-        category,
-        district,
-        near_university: nearUniversity,
-        salary_text: salary.trim(),
-        shifts: selectedShifts,
-        address: address.trim(),
-        description: description.trim(),
-        requirements: requirements.trim(),
-        zalo_phone: cleanPhone,
-        status: "pending",
-        is_verified: false,
-        is_vip: false,
-      };
-
       const cleanQuestions = normalizeScreeningQuestions(screeningQuestions);
-      const fullPayload = {
-        ...basePayload,
-        ...(deadline ? { deadline } : {}),
-        ...(cleanQuestions.length > 0
-          ? { screening_questions: cleanQuestions }
-          : {}),
+      const res = await fetch("/api/public/submit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "job",
+          website: honeypot,
+          data: {
+            title: jobTitle.trim(),
+            company_name: companyName.trim(),
+            category,
+            district,
+            near_university: nearUniversity,
+            salary_text: salary.trim(),
+            shifts: selectedShifts,
+            address: address.trim(),
+            description: description.trim(),
+            requirements: requirements.trim(),
+            zalo_phone: cleanPhone,
+            ...(deadline ? { deadline } : {}),
+            ...(cleanQuestions.length > 0
+              ? { screening_questions: cleanQuestions }
+              : {}),
+          },
+        }),
+      });
+
+      const payload = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
       };
 
-      let { error: insertError } = await supabase
-        .from("jobs")
-        .insert(fullPayload);
-
-      if (
-        insertError &&
-        (insertError.message.includes("deadline") ||
-          insertError.message.includes("screening_questions"))
-      ) {
-        const retry = await supabase.from("jobs").insert(basePayload);
-        insertError = retry.error;
-      }
-
-      if (insertError) {
+      if (!res.ok || !payload.ok) {
         setError(
-          "Không thể gửi tin tuyển dụng lúc này. Vui lòng kiểm tra thông tin và thử lại."
+          payload.error ||
+            "Không thể gửi tin tuyển dụng lúc này. Vui lòng kiểm tra thông tin và thử lại."
         );
         return;
       }
 
+      recordClientSubmission("job", fingerprint);
       setIsSubmitted(true);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch {
@@ -290,6 +305,18 @@ export default function PostJobPage() {
             </div>
 
             <form onSubmit={handleSubmit} className="md:mt-5 space-y-4">
+              <div className="sr-only" aria-hidden="true">
+                <label htmlFor="post-job-website">Website</label>
+                <input
+                  id="post-job-website"
+                  type="text"
+                  name="website"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  value={honeypot}
+                  onChange={(e) => setHoneypot(e.target.value)}
+                />
+              </div>
               {error && (
                 <div className="p-3.5 rounded-2xl bg-red-50 border border-red-200 text-xs sm:text-sm font-semibold text-red-700">
                   {error}

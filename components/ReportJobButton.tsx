@@ -2,7 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { CheckCircle2, Flag, Loader2, Send, X } from "lucide-react";
-import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import { isSupabaseConfigured } from "@/lib/supabase/client";
+import {
+  buildSubmissionFingerprint,
+  checkClientRateLimit,
+  recordClientSubmission,
+} from "@/lib/antiSpam";
 
 interface ReportJobButtonProps {
   jobId: string;
@@ -26,6 +31,7 @@ export default function ReportJobButton({
   const [reason, setReason] = useState<string>(REPORT_REASONS[0]);
   const [note, setNote] = useState("");
   const [reporterContact, setReporterContact] = useState("");
+  const [honeypot, setHoneypot] = useState("");
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
@@ -69,26 +75,50 @@ export default function ReportJobButton({
       return;
     }
 
+    const fingerprint = buildSubmissionFingerprint([jobId, reason, note]);
+    const rate = checkClientRateLimit("report", fingerprint);
+    if (!rate.allowed) {
+      setError(
+        rate.isDuplicate
+          ? `Bạn vừa gửi báo cáo này rồi. Vui lòng đợi ${rate.retryAfterSeconds} giây.`
+          : `Bạn thao tác quá nhanh. Vui lòng đợi ${rate.retryAfterSeconds} giây rồi thử lại.`
+      );
+      return;
+    }
+
     setError("");
     setIsSubmitting(true);
 
     try {
-      const supabase = createClient();
-      const { error: insertError } = await supabase.from("job_reports").insert({
-        job_id: jobId,
-        reason: reason.trim(),
-        note: note.trim(),
-        reporter_contact: reporterContact.trim(),
-        status: "pending",
+      const res = await fetch("/api/public/submit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "report",
+          website: honeypot,
+          data: {
+            job_id: jobId,
+            reason: reason.trim(),
+            note: note.trim(),
+            reporter_contact: reporterContact.trim(),
+          },
+        }),
       });
 
-      if (insertError) {
+      const payload = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+      };
+
+      if (!res.ok || !payload.ok) {
         setError(
-          "Không thể gửi báo cáo lúc này. Vui lòng thử lại sau hoặc nhắn Zalo Admin."
+          payload.error ||
+            "Không thể gửi báo cáo lúc này. Vui lòng thử lại sau hoặc nhắn Zalo Admin."
         );
         return;
       }
 
+      recordClientSubmission("report", fingerprint);
       setIsSubmitted(true);
     } catch {
       setError("Lỗi kết nối mạng. Vui lòng thử lại.");
@@ -171,6 +201,18 @@ export default function ReportJobButton({
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="p-5 space-y-4 pb-safe">
+                <div className="sr-only" aria-hidden="true">
+                  <label htmlFor="report-job-website">Website</label>
+                  <input
+                    id="report-job-website"
+                    type="text"
+                    name="website"
+                    tabIndex={-1}
+                    autoComplete="off"
+                    value={honeypot}
+                    onChange={(e) => setHoneypot(e.target.value)}
+                  />
+                </div>
                 {error && (
                   <div className="p-3 rounded-2xl bg-red-50 border border-red-200 text-xs sm:text-sm font-medium text-red-700">
                     {error}

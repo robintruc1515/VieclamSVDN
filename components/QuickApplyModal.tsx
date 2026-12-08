@@ -16,7 +16,12 @@ import {
 } from "lucide-react";
 import { UNIVERSITIES, type Job } from "@/data/mockJobs";
 import { useStudentApp } from "@/components/StudentAppProvider";
-import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import { isSupabaseConfigured } from "@/lib/supabase/client";
+import {
+  buildSubmissionFingerprint,
+  checkClientRateLimit,
+  recordClientSubmission,
+} from "@/lib/antiSpam";
 import {
   formatJobCode,
   normalizePhoneDigits,
@@ -45,6 +50,7 @@ export default function QuickApplyModal({
   >({});
   const [isAutoFilled, setIsAutoFilled] = useState(false);
   const [isNameFromAuth, setIsNameFromAuth] = useState(false);
+  const [honeypot, setHoneypot] = useState("");
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
@@ -147,44 +153,52 @@ export default function QuickApplyModal({
       return;
     }
 
+    const fingerprint = buildSubmissionFingerprint([job.id, cleanPhone]);
+    const rate = checkClientRateLimit("application", fingerprint);
+    if (!rate.allowed) {
+      setError(
+        rate.isDuplicate
+          ? `Bạn vừa ứng tuyển tin này rồi. Vui lòng đợi ${rate.retryAfterSeconds} giây.`
+          : `Bạn thao tác quá nhanh. Vui lòng đợi ${rate.retryAfterSeconds} giây rồi thử lại.`
+      );
+      return;
+    }
+
     setError("");
     setIsSubmitting(true);
 
     try {
-      const supabase = createClient();
-      const basePayload = {
-        job_id: job.id,
-        student_name: fullName.trim(),
-        student_phone: cleanPhone,
-        university: school.trim(),
-        available_time: availableHours.trim(),
+      const res = await fetch("/api/public/submit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "application",
+          website: honeypot,
+          data: {
+            job_id: job.id,
+            student_name: fullName.trim(),
+            student_phone: cleanPhone,
+            university: school.trim(),
+            available_time: availableHours.trim(),
+            screening_answers: screeningAnswers,
+          },
+        }),
+      });
+
+      const payload = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
       };
-      const fullPayload = {
-        ...basePayload,
-        screening_answers: screeningAnswers,
-        status: "sent",
-      };
 
-      let { error: insertError } = await supabase
-        .from("applications")
-        .insert(fullPayload);
-
-      if (
-        insertError &&
-        (insertError.message.includes("screening_answers") ||
-          insertError.message.includes("status"))
-      ) {
-        const retry = await supabase.from("applications").insert(basePayload);
-        insertError = retry.error;
-      }
-
-      if (insertError) {
+      if (!res.ok || !payload.ok) {
         setError(
-          "Không thể gửi hồ sơ lúc này. Vui lòng thử lại hoặc nhắn Zalo trực tiếp cho nhà tuyển dụng."
+          payload.error ||
+            "Không thể gửi hồ sơ lúc này. Vui lòng thử lại hoặc nhắn Zalo trực tiếp cho nhà tuyển dụng."
         );
         return;
       }
 
+      recordClientSubmission("application", fingerprint);
       saveStudentProfile({
         fullName: fullName.trim(),
         phone: cleanPhone,
@@ -313,6 +327,18 @@ export default function QuickApplyModal({
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="p-5 space-y-4">
+            <div className="sr-only" aria-hidden="true">
+              <label htmlFor="quick-apply-website">Website</label>
+              <input
+                id="quick-apply-website"
+                type="text"
+                name="website"
+                tabIndex={-1}
+                autoComplete="off"
+                value={honeypot}
+                onChange={(e) => setHoneypot(e.target.value)}
+              />
+            </div>
             {isAutoFilled && (
               <div className="flex items-start gap-2 p-3 rounded-2xl bg-green-50 border border-green-200/80 text-xs font-semibold text-[#16A34A]">
                 <Sparkles className="w-4 h-4 shrink-0 mt-0.5" />

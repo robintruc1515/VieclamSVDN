@@ -11,7 +11,7 @@ import {
   type UniversityOption,
 } from "@/data/mockJobs";
 import { createClient } from "@/lib/supabase/server";
-import { isAdminUser } from "@/lib/auth";
+import { isAdminEmail } from "@/lib/auth";
 import { parseFacebookJob, type ParsedFacebookJob } from "@/lib/parseFacebookJob";
 
 export const runtime = "nodejs";
@@ -161,10 +161,17 @@ export async function POST(request: Request) {
       data: { user },
     } = await supabase.auth.getUser();
 
-    if (!user || !isAdminUser(user)) {
+    if (!user) {
       return NextResponse.json(
-        { error: "Tài khoản không có quyền quản trị." },
-        { status: user ? 403 : 401 }
+        { error: "Chưa đăng nhập tài khoản quản trị." },
+        { status: 401 }
+      );
+    }
+
+    if (!isAdminEmail(user.email)) {
+      return NextResponse.json(
+        { error: "403 Forbidden: Tài khoản không có quyền quản trị." },
+        { status: 403 }
       );
     }
 
